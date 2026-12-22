@@ -6,6 +6,7 @@ import android.graphics.Color
 import android.os.Bundle
 import android.view.Gravity
 import android.view.ViewGroup
+import android.webkit.ConsoleMessage
 import android.webkit.CookieManager
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
@@ -121,7 +122,20 @@ class MainActivity : AppCompatActivity() {
             userAgentString = userAgentString.replace("; wv", "")
         }
 
-        webView.webChromeClient = WebChromeClient()
+        webView.webChromeClient = object : WebChromeClient() {
+            override fun onConsoleMessage(msg: ConsoleMessage?): Boolean {
+                if (msg?.messageLevel() == ConsoleMessage.MessageLevel.ERROR) {
+                    runOnUiThread {
+                        Toast.makeText(
+                            this@MainActivity,
+                            "JS: ${msg.message().take(80)}",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                }
+                return super.onConsoleMessage(msg)
+            }
+        }
 
         CookieManager.getInstance().setAcceptCookie(true)
         CookieManager.getInstance().setAcceptThirdPartyCookies(webView, true)
@@ -257,7 +271,6 @@ class MainActivity : AppCompatActivity() {
             shreddit-async-loader[bundlename="get_app_button"],
             xpromo-bottom-bar,
             configured-xpromo-banner,
-            shreddit-experience-tree,
             a[href="#main-content"],
             [data-testid="skip-to-main-content"],
             .skip-to-main-content {
