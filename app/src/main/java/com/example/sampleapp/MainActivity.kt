@@ -24,7 +24,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var webView: WebView
     private lateinit var swipeRefresh: SwipeRefreshLayout
     private lateinit var gridBtn: Button
-    private var isGridMode = false
+    private var isGridMode = true
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -104,6 +104,7 @@ class MainActivity : AppCompatActivity() {
             clearStuckOverlays(webView)
             injectCustomCss(webView)
         }
+        gridBtn.setTextColor(if (isGridMode) Color.parseColor("#FF4500") else Color.WHITE)
 
         bottomBar.addView(backBtn)
         bottomBar.addView(homeBtn)
@@ -294,7 +295,9 @@ class MainActivity : AppCompatActivity() {
                             s.textContent = `
                                 [data-testid="action-row"],
                                 .action-row,
-                                [slot="action-bar"] {
+                                [slot="action-bar"],
+                                div:has(> button[aria-label*="upvote"]),
+                                div:has(> faceplate-number) {
                                     transform: scale(0.72) !important;
                                     transform-origin: left center !important;
                                     margin-top: -2px !important;
@@ -303,6 +306,12 @@ class MainActivity : AppCompatActivity() {
                             `;
                             post.shadowRoot.appendChild(s);
                         }
+                        post.querySelectorAll('[data-testid="action-row"], .action-row, [slot="action-bar"]').forEach(function(bar) {
+                            bar.style.setProperty('transform', 'scale(0.72)', 'important');
+                            bar.style.setProperty('transform-origin', 'left center', 'important');
+                            bar.style.setProperty('margin-top', '-2px', 'important');
+                            bar.style.setProperty('margin-bottom', '-6px', 'important');
+                        });
                     });
                 }
 
@@ -357,6 +366,7 @@ class MainActivity : AppCompatActivity() {
                         }, 300);
                     });
                     window._redditSafeObserver.observe(document.documentElement, { childList: true, subtree: true });
+                    setInterval(removeScrollBlockers, 1000);
                 }
             })();
         """.trimIndent()
