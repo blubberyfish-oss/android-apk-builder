@@ -5,6 +5,7 @@ import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
 import android.view.Gravity
+import android.view.View
 import android.view.ViewGroup
 import android.webkit.CookieManager
 import android.webkit.WebChromeClient
@@ -38,7 +39,9 @@ class MainActivity : AppCompatActivity() {
             setBackgroundColor(Color.parseColor("#0B1416"))
         }
 
-        webView = WebView(this)
+        webView = WebView(this).apply {
+            setLayerType(View.LAYER_TYPE_HARDWARE, null)
+        }
 
         swipeRefresh = SwipeRefreshLayout(this).apply {
             layoutParams = LinearLayout.LayoutParams(
@@ -113,6 +116,8 @@ class MainActivity : AppCompatActivity() {
             databaseEnabled = true
             javaScriptCanOpenWindowsAutomatically = true
             setSupportMultipleWindows(false)
+            // Strip "; wv" so Reddit treats this like standard mobile Chrome instead of a restricted WebView
+            userAgentString = userAgentString.replace("; wv", "")
         }
 
         webView.webChromeClient = WebChromeClient()
@@ -166,13 +171,12 @@ class MainActivity : AppCompatActivity() {
             shreddit-feed {
                 display: grid !important;
                 grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) !important;
+                grid-auto-flow: dense !important;
                 gap: 6px !important;
                 padding: 4px !important;
                 align-items: start !important;
             }
-            shreddit-feed > hr,
-            shreddit-feed > shreddit-ad-post,
-            shreddit-feed > faceplate-tracker {
+            shreddit-feed > :not(shreddit-post):not(article) {
                 display: none !important;
             }
             shreddit-feed > article,
@@ -196,6 +200,7 @@ class MainActivity : AppCompatActivity() {
             shreddit-dynamic-ad-link,
             shreddit-comments-page-ad,
             shreddit-async-loader[bundlename="bottom_bar_xpromo"],
+            shreddit-async-loader[bundlename="get_app_button"],
             xpromo-bottom-bar,
             configured-xpromo-banner,
             a[href="#main-content"],
@@ -222,12 +227,15 @@ class MainActivity : AppCompatActivity() {
                 }
 
                 function cleanSafe() {
-                    // Auto-click "View more comments" once
-                    document.querySelectorAll('button').forEach(function(btn) {
-                        var t = (btn.innerText || '').trim();
-                        if (t === 'View more comments' && !btn.dataset.autoClicked) {
-                            btn.dataset.autoClicked = '1';
-                            btn.click();
+                    // Auto-click "View more comments" once & hide orange "Open App" button
+                    document.querySelectorAll('button, a').forEach(function(el) {
+                        var t = (el.innerText || '').trim();
+                        if (t === 'View more comments' && !el.dataset.autoClicked) {
+                            el.dataset.autoClicked = '1';
+                            el.click();
+                        }
+                        if (t === 'Open App') {
+                            el.style.setProperty('display', 'none', 'important');
                         }
                     });
 
