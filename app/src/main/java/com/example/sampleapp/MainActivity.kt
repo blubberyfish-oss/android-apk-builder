@@ -76,8 +76,12 @@ class MainActivity : AppCompatActivity() {
             shreddit-dynamic-ad-link,
             shreddit-comments-page-ad,
             shreddit-async-loader[bundlename="bottom_bar_xpromo"],
+            shreddit-async-loader[bundlename*="xpromo"],
+            shreddit-experience-tree,
             configured-xpromo-banner,
-            .configured-xpromo-bottom-sheet.configured-xpromo.rpl-bottom-sheet {
+            xpromo-bottom-bar,
+            .configured-xpromo-bottom-sheet,
+            .rpl-bottom-sheet {
                 display: none !important;
             }
             html, body {
@@ -88,24 +92,62 @@ class MainActivity : AppCompatActivity() {
 
         val js = """
             (function() {
+                var cssText = `$css`;
                 function applyStyle() {
                     var style = document.getElementById('custom-reddit-style');
-                    if (!style) {
+                    if (!style && document.head) {
                         style = document.createElement('style');
                         style.id = 'custom-reddit-style';
                         document.head.appendChild(style);
                     }
-                    style.textContent = "$css";
+                    if (style && style.textContent !== cssText) {
+                        style.textContent = cssText;
+                    }
                 }
+
+                function hideAdsAndPrompts() {
+                    // Remove known ad web components
+                    document.querySelectorAll(
+                        'shreddit-ad-post, shreddit-comments-page-ad, shreddit-dynamic-ad-link, xpromo-bottom-bar, configured-xpromo-banner'
+                    ).forEach(function(el) {
+                        el.style.setProperty('display', 'none', 'important');
+                    });
+
+                    // Catch rotated ad cards labeled "Ad" or "Promoted"
+                    document.querySelectorAll('article, shreddit-post, [data-testid="post-container"]').forEach(function(post) {
+                        if (post.getAttribute('data-is-ad') === 'true' || post.hasAttribute('is-promoted')) {
+                            post.style.setProperty('display', 'none', 'important');
+                            return;
+                        }
+                        var text = (post.innerText || '').slice(0, 120);
+                        if (/\u2022\s*Ad\b/i.test(text) || post.querySelector('[data-adclicklocation], a[href*="ad.doubleclick.net"]')) {
+                            post.style.setProperty('display', 'none', 'important');
+                        }
+                    });
+
+                    // Hide the bottom "View in Reddit App" bar even if rendered in a generic container
+                    document.querySelectorAll('div, section, aside').forEach(function(el) {
+                        if (el.children.length > 0 && el.children.length <= 5) {
+                            var t = (el.innerText || '').trim();
+                            if (t.includes('View in Reddit App') && t.length < 60) {
+                                var style = window.getComputedStyle(el);
+                                if (style.position === 'fixed' || style.position === 'sticky' || el.closest('[style*="fixed"]')) {
+                                    el.style.setProperty('display', 'none', 'important');
+                                }
+                            }
+                        }
+                    });
+                }
+
                 applyStyle();
+                hideAdsAndPrompts();
 
                 if (!window._redditCleanupObserver) {
                     window._redditCleanupObserver = new MutationObserver(function() {
-                        document.querySelectorAll('shreddit-ad-post, shreddit-comments-page-ad').forEach(function(el) {
-                            el.remove();
-                        });
+                        applyStyle();
+                        hideAdsAndPrompts();
                     });
-                    window._redditCleanupObserver.observe(document.body, { childList: true, subtree: true });
+                    window._redditCleanupObserver.observe(document.documentElement, { childList: true, subtree: true });
                 }
             })();
         """.trimIndent()
