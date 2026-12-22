@@ -111,6 +111,8 @@ class MainActivity : AppCompatActivity() {
             javaScriptEnabled = true
             domStorageEnabled = true
             databaseEnabled = true
+            javaScriptCanOpenWindowsAutomatically = true
+            setSupportMultipleWindows(false)
         }
 
         webView.webChromeClient = WebChromeClient()
@@ -168,6 +170,11 @@ class MainActivity : AppCompatActivity() {
                 padding: 4px !important;
                 align-items: start !important;
             }
+            shreddit-feed > hr,
+            shreddit-feed > shreddit-ad-post,
+            shreddit-feed > faceplate-tracker {
+                display: none !important;
+            }
             shreddit-feed > article,
             shreddit-feed > shreddit-post {
                 width: 100% !important;
@@ -202,14 +209,45 @@ class MainActivity : AppCompatActivity() {
         val js = """
             (function() {
                 var cssText = `$css`;
-                var style = document.getElementById('custom-reddit-style');
-                if (!style && document.head) {
-                    style = document.createElement('style');
-                    style.id = 'custom-reddit-style';
-                    document.head.appendChild(style);
+                function applyStyle() {
+                    var style = document.getElementById('custom-reddit-style');
+                    if (!style && document.head) {
+                        style = document.createElement('style');
+                        style.id = 'custom-reddit-style';
+                        document.head.appendChild(style);
+                    }
+                    if (style && style.textContent !== cssText) {
+                        style.textContent = cssText;
+                    }
                 }
-                if (style) {
-                    style.textContent = cssText;
+
+                function cleanSafe() {
+                    // Auto-click "View more comments" once
+                    document.querySelectorAll('button').forEach(function(btn) {
+                        var t = (btn.innerText || '').trim();
+                        if (t === 'View more comments' && !btn.dataset.autoClicked) {
+                            btn.dataset.autoClicked = '1';
+                            btn.click();
+                        }
+                    });
+
+                    // Hide "People also ask about" safely
+                    document.querySelectorAll('section, aside').forEach(function(el) {
+                        var t = (el.innerText || '').trim();
+                        if (t.startsWith('People also ask about')) {
+                            el.style.setProperty('display', 'none', 'important');
+                        }
+                    });
+                }
+
+                applyStyle();
+                cleanSafe();
+
+                if (!window._redditSafeObserver) {
+                    window._redditSafeObserver = new MutationObserver(function() {
+                        cleanSafe();
+                    });
+                    window._redditSafeObserver.observe(document.documentElement, { childList: true, subtree: true });
                 }
             })();
         """.trimIndent()
