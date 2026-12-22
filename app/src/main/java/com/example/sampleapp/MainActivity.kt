@@ -80,8 +80,7 @@ class MainActivity : AppCompatActivity() {
             shreddit-experience-tree,
             configured-xpromo-banner,
             xpromo-bottom-bar,
-            .configured-xpromo-bottom-sheet,
-            .rpl-bottom-sheet {
+            .configured-xpromo-bottom-sheet {
                 display: none !important;
             }
             html, body {
