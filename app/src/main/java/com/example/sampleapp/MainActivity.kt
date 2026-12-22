@@ -39,12 +39,10 @@ class MainActivity : AppCompatActivity() {
                 val url = request?.url ?: return false
                 val host = url.host ?: return false
 
-                // Keep Reddit links inside the app
                 if (host.contains("reddit.com") || host.contains("redd.it")) {
                     return false
                 }
 
-                // Open external links in your regular browser
                 return try {
                     startActivity(Intent(Intent.ACTION_VIEW, url))
                     true
@@ -61,7 +59,6 @@ class MainActivity : AppCompatActivity() {
 
         webView.loadUrl("https://www.reddit.com")
 
-        // Back button goes back in Reddit history instead of closing the app
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 if (webView.canGoBack()) {
@@ -75,6 +72,9 @@ class MainActivity : AppCompatActivity() {
 
     private fun injectCustomCss(view: WebView?) {
         val css = """
+            shreddit-ad-post,
+            shreddit-dynamic-ad-link,
+            shreddit-comments-page-ad,
             shreddit-async-loader[bundlename="bottom_bar_xpromo"],
             configured-xpromo-banner,
             .configured-xpromo-bottom-sheet.configured-xpromo.rpl-bottom-sheet {
@@ -88,13 +88,25 @@ class MainActivity : AppCompatActivity() {
 
         val js = """
             (function() {
-                var style = document.getElementById('custom-reddit-style');
-                if (!style) {
-                    style = document.createElement('style');
-                    style.id = 'custom-reddit-style';
-                    document.head.appendChild(style);
+                function applyStyle() {
+                    var style = document.getElementById('custom-reddit-style');
+                    if (!style) {
+                        style = document.createElement('style');
+                        style.id = 'custom-reddit-style';
+                        document.head.appendChild(style);
+                    }
+                    style.textContent = "$css";
                 }
-                style.textContent = "$css";
+                applyStyle();
+
+                if (!window._redditCleanupObserver) {
+                    window._redditCleanupObserver = new MutationObserver(function() {
+                        document.querySelectorAll('shreddit-ad-post, shreddit-comments-page-ad').forEach(function(el) {
+                            el.remove();
+                        });
+                    });
+                    window._redditCleanupObserver.observe(document.body, { childList: true, subtree: true });
+                }
             })();
         """.trimIndent()
 
