@@ -14,17 +14,19 @@ import android.widget.Button
 import android.widget.LinearLayout
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
+import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
 
 class MainActivity : AppCompatActivity() {
 
     private lateinit var webView: WebView
+    private lateinit var swipeRefresh: SwipeRefreshLayout
+    private lateinit var gridBtn: Button
     private var isGridMode = false
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        // Root vertical layout: WebView on top, Bottom Bar on bottom
         val rootLayout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             layoutParams = ViewGroup.LayoutParams(
@@ -34,12 +36,22 @@ class MainActivity : AppCompatActivity() {
             setBackgroundColor(Color.parseColor("#0B1416"))
         }
 
-        webView = WebView(this).apply {
+        webView = WebView(this)
+
+        swipeRefresh = SwipeRefreshLayout(this).apply {
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 0,
                 1f
             )
+            addView(webView)
+            setOnRefreshListener {
+                webView.reload()
+            }
+            // Only allow pull-to-refresh when scrolled to the top
+            setOnChildScrollUpCallback { _, _ ->
+                webView.scrollY > 0
+            }
         }
 
         val bottomBar = LinearLayout(this).apply {
@@ -56,7 +68,7 @@ class MainActivity : AppCompatActivity() {
         fun makeNavButton(label: String, onClick: () -> Unit): Button {
             return Button(this).apply {
                 text = label
-                textSize = 11f
+                textSize = 12f
                 setTextColor(Color.WHITE)
                 setBackgroundColor(Color.TRANSPARENT)
                 isAllCaps = false
@@ -75,24 +87,21 @@ class MainActivity : AppCompatActivity() {
         val homeBtn = makeNavButton("Home") {
             webView.loadUrl("https://www.reddit.com")
         }
-        val subsBtn = makeNavButton("Subs") {
-            webView.loadUrl("https://www.reddit.com/subreddits")
+        val subsBtn = makeNavButton("Popular") {
+            webView.loadUrl("https://www.reddit.com/r/popular/")
         }
-        val refreshBtn = makeNavButton("Refresh") {
-            webView.reload()
-        }
-        val gridBtn = makeNavButton("Grid") {
+        gridBtn = makeNavButton("Grid") {
             isGridMode = !isGridMode
+            gridBtn.setTextColor(if (isGridMode) Color.parseColor("#FF4500") else Color.WHITE)
             injectCustomCss(webView)
         }
 
         bottomBar.addView(backBtn)
         bottomBar.addView(homeBtn)
         bottomBar.addView(subsBtn)
-        bottomBar.addView(refreshBtn)
         bottomBar.addView(gridBtn)
 
-        rootLayout.addView(webView)
+        rootLayout.addView(swipeRefresh)
         rootLayout.addView(bottomBar)
         setContentView(rootLayout)
 
@@ -128,6 +137,7 @@ class MainActivity : AppCompatActivity() {
 
             override fun onPageFinished(view: WebView?, url: String?) {
                 super.onPageFinished(view, url)
+                swipeRefresh.isRefreshing = false
                 injectCustomCss(view)
             }
         }
@@ -148,16 +158,21 @@ class MainActivity : AppCompatActivity() {
     private fun injectCustomCss(view: WebView?) {
         val gridCss = if (isGridMode) {
             """
-            shreddit-feed {
+            shreddit-feed,
+            #siteTable {
                 display: grid !important;
                 grid-template-columns: 1fr 1fr !important;
                 gap: 6px !important;
                 padding: 4px !important;
             }
-            shreddit-post {
+            shreddit-post,
+            article,
+            #siteTable > .thing {
+                min-width: 0 !important;
                 border-radius: 8px !important;
                 overflow: hidden !important;
                 font-size: 11px !important;
+                margin: 0 !important;
             }
             """
         } else {
