@@ -10,6 +10,7 @@ import android.webkit.ConsoleMessage
 import android.webkit.CookieManager
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
+import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Button
@@ -40,6 +41,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         webView = WebView(this)
+        WebView.setWebContentsDebuggingEnabled(true)
 
         swipeRefresh = SwipeRefreshLayout(this).apply {
             layoutParams = LinearLayout.LayoutParams(
@@ -116,20 +118,24 @@ class MainActivity : AppCompatActivity() {
         webView.settings.apply {
             javaScriptEnabled = true
             domStorageEnabled = true
-            databaseEnabled = true
+            allowContentAccess = true
+            allowFileAccess = true
+            mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
             javaScriptCanOpenWindowsAutomatically = true
             setSupportMultipleWindows(false)
             userAgentString = userAgentString.replace("; wv", "")
         }
 
+        var errorShown = false
         webView.webChromeClient = object : WebChromeClient() {
             override fun onConsoleMessage(msg: ConsoleMessage?): Boolean {
-                if (msg?.messageLevel() == ConsoleMessage.MessageLevel.ERROR) {
+                if (msg?.messageLevel() == ConsoleMessage.MessageLevel.ERROR && !errorShown) {
+                    errorShown = true
                     runOnUiThread {
                         Toast.makeText(
                             this@MainActivity,
-                            "JS: ${msg.message().take(80)}",
-                            Toast.LENGTH_SHORT
+                            "JS: ${msg.message().take(120)}",
+                            Toast.LENGTH_LONG
                         ).show()
                     }
                 }
