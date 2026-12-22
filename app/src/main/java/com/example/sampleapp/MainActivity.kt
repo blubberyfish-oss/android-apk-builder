@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color
+import android.net.Uri
 import android.os.Bundle
 import android.view.Gravity
 import android.view.ViewGroup
@@ -27,7 +28,6 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var webView: WebView
     private lateinit var swipeRefresh: SwipeRefreshLayout
-    private lateinit var gridBtn: Button
     private lateinit var acctBtn: Button
     private var isGridMode = true
 
@@ -125,24 +125,19 @@ class MainActivity : AppCompatActivity() {
                 .show()
         }
 
+        val searchBtn = makeNavButton("Search") {
+            showSearchDialog()
+        }
+
         acctBtn = makeNavButton("Acct $currentAccount") {
             showAccountDialog()
         }
 
-        gridBtn = makeNavButton("Grid") {
-            isGridMode = !isGridMode
-            gridBtn.setTextColor(if (isGridMode) Color.parseColor("#FF4500") else Color.WHITE)
-            Toast.makeText(this, if (isGridMode) "Grid ON" else "Grid OFF", Toast.LENGTH_SHORT).show()
-            clearStuckOverlays(webView)
-            injectCustomCss(webView)
-        }
-        gridBtn.setTextColor(if (isGridMode) Color.parseColor("#FF4500") else Color.WHITE)
-
         bottomBar.addView(backBtn)
         bottomBar.addView(subsBtn)
         bottomBar.addView(sortBtn)
+        bottomBar.addView(searchBtn)
         bottomBar.addView(acctBtn)
-        bottomBar.addView(gridBtn)
 
         rootLayout.addView(swipeRefresh)
         rootLayout.addView(bottomBar)
@@ -153,10 +148,14 @@ class MainActivity : AppCompatActivity() {
             domStorageEnabled = true
             allowContentAccess = true
             allowFileAccess = true
+            useWideViewPort = true
+            loadWithOverviewMode = true
             mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
             javaScriptCanOpenWindowsAutomatically = true
             setSupportMultipleWindows(false)
-            userAgentString = userAgentString.replace("; wv", "")
+            // Keep Mobile in UA and strip "; wv" so Reddit serves the mobile shreddit layout
+            val baseUa = userAgentString.replace("; wv", "")
+            userAgentString = if (baseUa.contains("Mobile", ignoreCase = true)) baseUa else "$baseUa Mobile"
         }
 
         webView.webChromeClient = WebChromeClient()
@@ -205,6 +204,25 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         })
+    }
+
+    private fun showSearchDialog() {
+        val input = EditText(this).apply {
+            hint = "Search Reddit..."
+            setSingleLine(true)
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Search Reddit")
+            .setView(input)
+            .setPositiveButton("Search") { _, _ ->
+                val query = input.text.toString().trim()
+                if (query.isNotEmpty()) {
+                    clearStuckOverlays(webView)
+                    webView.loadUrl("https://www.reddit.com/search/?q=${Uri.encode(query)}")
+                }
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
     }
 
     private fun showSubsDialog() {
@@ -365,21 +383,28 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showAccountDialog() {
+        val gridLabel = if (isGridMode) "Grid Mode: ON (Tap to turn OFF)" else "Grid Mode: OFF (Tap to turn ON)"
         val labels = arrayOf(
             "Account 1${if (currentAccount == 1) " (Active)" else ""}",
             "Account 2${if (currentAccount == 2) " (Active)" else ""}",
+            gridLabel,
             "Settings (Preferences)",
             "Login Page (Current Account)"
         )
         AlertDialog.Builder(this)
-            .setTitle("Accounts")
+            .setTitle("Accounts & Settings")
             .setItems(labels) { _, which ->
                 clearStuckOverlays(webView)
                 when (which) {
                     0 -> switchToAccount(1)
                     1 -> switchToAccount(2)
-                    2 -> webView.loadUrl("https://www.reddit.com/settings/preferences")
-                    3 -> webView.loadUrl("https://www.reddit.com/login/")
+                    2 -> {
+                        isGridMode = !isGridMode
+                        Toast.makeText(this, if (isGridMode) "Grid ON" else "Grid OFF", Toast.LENGTH_SHORT).show()
+                        injectCustomCss(webView)
+                    }
+                    3 -> webView.loadUrl("https://www.reddit.com/settings/preferences")
+                    4 -> webView.loadUrl("https://www.reddit.com/login/")
                 }
             }
             .show()
@@ -468,6 +493,14 @@ class MainActivity : AppCompatActivity() {
         }
 
         val css = """
+            /* Hide the nonfunctional top Reddit header, search bar, and For You / Following bar */
+            shreddit-app-header,
+            reddit-header-large,
+            reddit-header-small,
+            header.v2,
+            [data-testid="frontpage-sidebar"],
+            shreddit-sort-dropdown,
+            #subgrid-container > .masthead,
             shreddit-ad-post,
             shreddit-dynamic-ad-link,
             shreddit-comments-page-ad,
