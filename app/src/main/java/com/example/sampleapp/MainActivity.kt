@@ -6,7 +6,6 @@ import android.graphics.Color
 import android.os.Bundle
 import android.view.Gravity
 import android.view.ViewGroup
-import android.webkit.ConsoleMessage
 import android.webkit.CookieManager
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
@@ -17,6 +16,7 @@ import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
 
@@ -66,16 +66,17 @@ class MainActivity : AppCompatActivity() {
             )
             setBackgroundColor(Color.parseColor("#111A1E"))
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(8, 8, 8, 8)
+            setPadding(4, 8, 4, 8)
         }
 
         fun makeNavButton(label: String, onClick: () -> Unit): Button {
             return Button(this).apply {
                 text = label
-                textSize = 12f
+                textSize = 11f
                 setTextColor(Color.WHITE)
                 setBackgroundColor(Color.TRANSPARENT)
                 isAllCaps = false
+                setPadding(4, 0, 4, 0)
                 layoutParams = LinearLayout.LayoutParams(
                     0,
                     ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -93,9 +94,26 @@ class MainActivity : AppCompatActivity() {
             clearStuckOverlays(webView)
             webView.loadUrl("https://www.reddit.com")
         }
-        val subsBtn = makeNavButton("Popular") {
+        val sortBtn = makeNavButton("Sort") {
+            val labels = arrayOf("Best", "Hot", "New", "Top (Today)", "Popular")
+            val urls = arrayOf(
+                "https://www.reddit.com/best/",
+                "https://www.reddit.com/hot/",
+                "https://www.reddit.com/new/",
+                "https://www.reddit.com/top/?t=day",
+                "https://www.reddit.com/r/popular/"
+            )
+            AlertDialog.Builder(this)
+                .setTitle("Sort / Feed")
+                .setItems(labels) { _, which ->
+                    clearStuckOverlays(webView)
+                    webView.loadUrl(urls[which])
+                }
+                .show()
+        }
+        val loginBtn = makeNavButton("Login") {
             clearStuckOverlays(webView)
-            webView.loadUrl("https://www.reddit.com/r/popular/")
+            webView.loadUrl("https://www.reddit.com/login/")
         }
         gridBtn = makeNavButton("Grid") {
             isGridMode = !isGridMode
@@ -108,7 +126,8 @@ class MainActivity : AppCompatActivity() {
 
         bottomBar.addView(backBtn)
         bottomBar.addView(homeBtn)
-        bottomBar.addView(subsBtn)
+        bottomBar.addView(sortBtn)
+        bottomBar.addView(loginBtn)
         bottomBar.addView(gridBtn)
 
         rootLayout.addView(swipeRefresh)
@@ -126,22 +145,7 @@ class MainActivity : AppCompatActivity() {
             userAgentString = userAgentString.replace("; wv", "")
         }
 
-        var errorShown = false
-        webView.webChromeClient = object : WebChromeClient() {
-            override fun onConsoleMessage(msg: ConsoleMessage?): Boolean {
-                if (msg?.messageLevel() == ConsoleMessage.MessageLevel.ERROR && !errorShown) {
-                    errorShown = true
-                    runOnUiThread {
-                        Toast.makeText(
-                            this@MainActivity,
-                            "JS: ${msg.message().take(120)}",
-                            Toast.LENGTH_LONG
-                        ).show()
-                    }
-                }
-                return super.onConsoleMessage(msg)
-            }
-        }
+        webView.webChromeClient = WebChromeClient()
 
         CookieManager.getInstance().setAcceptCookie(true)
         CookieManager.getInstance().setAcceptThirdPartyCookies(webView, true)
