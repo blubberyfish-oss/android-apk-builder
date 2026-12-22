@@ -1,29 +1,103 @@
 package com.example.sampleapp
 
-import androidx.appcompat.app.AppCompatActivity
+import android.annotation.SuppressLint
+import android.content.Intent
 import android.os.Bundle
-import android.widget.Button
-import android.widget.TextView
-import android.widget.Toast
+import android.webkit.CookieManager
+import android.webkit.WebResourceRequest
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import androidx.activity.OnBackPressedCallback
+import androidx.appcompat.app.AppCompatActivity
 
 class MainActivity : AppCompatActivity() {
-    private var clickCount = 0
 
+    private lateinit var webView: WebView
+
+    @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContentView(R.layout.activity_main)
 
-        val welcomeText = findViewById<TextView>(R.id.welcomeText)
-        val clickButton = findViewById<Button>(R.id.clickButton)
-        val countText = findViewById<TextView>(R.id.countText)
+        webView = WebView(this)
+        setContentView(webView)
 
-        clickButton.setOnClickListener {
-            clickCount++
-            countText.text = "Button clicked $clickCount times"
-            
-            if (clickCount % 5 == 0) {
-                Toast.makeText(this, "Wow! You've clicked $clickCount times!", Toast.LENGTH_SHORT).show()
+        webView.settings.apply {
+            javaScriptEnabled = true
+            domStorageEnabled = true
+            useWideViewPort = true
+            loadWithOverviewMode = true
+        }
+
+        CookieManager.getInstance().setAcceptCookie(true)
+        CookieManager.getInstance().setAcceptThirdPartyCookies(webView, true)
+
+        webView.webViewClient = object : WebViewClient() {
+            override fun shouldOverrideUrlLoading(
+                view: WebView?,
+                request: WebResourceRequest?
+            ): Boolean {
+                val url = request?.url ?: return false
+                val host = url.host ?: return false
+
+                // Keep Reddit links inside the app
+                if (host.contains("reddit.com") || host.contains("redd.it")) {
+                    return false
+                }
+
+                // Open external links in your regular browser
+                return try {
+                    startActivity(Intent(Intent.ACTION_VIEW, url))
+                    true
+                } catch (e: Exception) {
+                    false
+                }
+            }
+
+            override fun onPageFinished(view: WebView?, url: String?) {
+                super.onPageFinished(view, url)
+                injectCustomCss(view)
             }
         }
+
+        webView.loadUrl("https://www.reddit.com")
+
+        // Back button goes back in Reddit history instead of closing the app
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                if (webView.canGoBack()) {
+                    webView.goBack()
+                } else {
+                    finish()
+                }
+            }
+        })
+    }
+
+    private fun injectCustomCss(view: WebView?) {
+        val css = """
+            shreddit-async-loader[bundlename="bottom_bar_xpromo"],
+            configured-xpromo-banner,
+            .configured-xpromo-bottom-sheet.configured-xpromo.rpl-bottom-sheet {
+                display: none !important;
+            }
+            html, body {
+                overflow: auto !important;
+                position: static !important;
+            }
+        """.trimIndent().replace("\n", " ")
+
+        val js = """
+            (function() {
+                var style = document.getElementById('custom-reddit-style');
+                if (!style) {
+                    style = document.createElement('style');
+                    style.id = 'custom-reddit-style';
+                    document.head.appendChild(style);
+                }
+                style.textContent = "$css";
+            })();
+        """.trimIndent()
+
+        view?.evaluateJavascript(js, null)
     }
 }
