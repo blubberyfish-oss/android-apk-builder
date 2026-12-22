@@ -189,36 +189,30 @@ class MainActivity : AppCompatActivity() {
         val gridCss = if (isGridMode) {
             """
             shreddit-feed {
-                display: grid !important;
-                grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) !important;
-                grid-auto-flow: dense !important;
-                gap: 6px !important;
+                display: block !important;
+                column-count: 2 !important;
+                column-gap: 6px !important;
                 padding: 4px !important;
-                align-items: start !important;
             }
             shreddit-feed > hr,
-            shreddit-feed > shreddit-ad-post {
+            shreddit-feed > shreddit-ad-post,
+            shreddit-feed > shreddit-async-loader {
                 display: none !important;
             }
-            shreddit-feed > faceplate-partial,
-            shreddit-feed > shreddit-async-loader,
-            shreddit-feed > div:not(:has(shreddit-post)) {
-                grid-column: 1 / -1 !important;
-                min-height: 1px !important;
-                margin: 0 !important;
-                padding: 0 !important;
+            shreddit-feed > faceplate-partial:not(:last-of-type) {
+                display: none !important;
             }
             shreddit-feed > article,
             shreddit-feed > shreddit-post {
                 display: flex !important;
                 flex-direction: column !important;
+                break-inside: avoid !important;
+                -webkit-column-break-inside: avoid !important;
                 width: 100% !important;
-                max-width: 100% !important;
-                min-width: 0 !important;
                 box-sizing: border-box !important;
                 overflow: hidden !important;
                 border-radius: 8px !important;
-                margin: 0 !important;
+                margin: 0 0 6px 0 !important;
                 padding: 4px !important;
                 background: #131b1e !important;
                 contain: layout paint !important;
@@ -229,7 +223,7 @@ class MainActivity : AppCompatActivity() {
             shreddit-post video {
                 order: -1 !important;
                 width: 100% !important;
-                max-height: 140px !important;
+                max-height: 150px !important;
                 object-fit: cover !important;
                 border-radius: 6px !important;
             }
@@ -254,15 +248,6 @@ class MainActivity : AppCompatActivity() {
                 font-size: 9px !important;
                 opacity: 0.8 !important;
             }
-            shreddit-post [slot="action-bar"],
-            shreddit-post faceplate-number,
-            shreddit-post button[aria-label*="upvote"],
-            shreddit-post button[aria-label*="downvote"] {
-                transform: scale(0.78) !important;
-                transform-origin: left center !important;
-                margin: 0 !important;
-                padding: 0 !important;
-            }
             """
         } else {
             ""
@@ -282,14 +267,6 @@ class MainActivity : AppCompatActivity() {
             .skip-to-main-content {
                 display: none !important;
             }
-            dialog[open],
-            [role="dialog"],
-            [role="menu"],
-            shreddit-dropdown,
-            rpl-dropdown {
-                pointer-events: auto !important;
-                z-index: 999999 !important;
-            }
             $gridCss
         """.trimIndent().replace("\n", " ")
 
@@ -306,6 +283,27 @@ class MainActivity : AppCompatActivity() {
                     if (style && style.textContent !== cssText) {
                         style.textContent = cssText;
                     }
+                }
+
+                function shrinkVoteBars() {
+                    if (!${if (isGridMode) "true" else "false"}) return;
+                    document.querySelectorAll('shreddit-post').forEach(function(post) {
+                        if (post.shadowRoot && !post.shadowRoot.getElementById('compact-vote-style')) {
+                            var s = document.createElement('style');
+                            s.id = 'compact-vote-style';
+                            s.textContent = `
+                                [data-testid="action-row"],
+                                .action-row,
+                                [slot="action-bar"] {
+                                    transform: scale(0.72) !important;
+                                    transform-origin: left center !important;
+                                    margin-top: -2px !important;
+                                    margin-bottom: -6px !important;
+                                }
+                            `;
+                            post.shadowRoot.appendChild(s);
+                        }
+                    });
                 }
 
                 function removeScrollBlockers() {
@@ -342,6 +340,7 @@ class MainActivity : AppCompatActivity() {
                         }
                     });
 
+                    shrinkVoteBars();
                     removeScrollBlockers();
                 }
 
