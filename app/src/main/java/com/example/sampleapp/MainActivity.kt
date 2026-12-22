@@ -48,7 +48,6 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        // Hide the tall default "Reddit Wrap" header bar for more screen space
         supportActionBar?.hide()
 
         val rootLayout = LinearLayout(this).apply {
@@ -179,7 +178,6 @@ class MainActivity : AppCompatActivity() {
                 val url = request?.url ?: return false
                 val host = url.host ?: return false
 
-                // Keep Reddit and RedGIFs links inside the app
                 if (host.contains("reddit.com") || host.contains("redd.it") || host.contains("redgifs.com")) {
                     return false
                 }
@@ -269,6 +267,7 @@ class MainActivity : AppCompatActivity() {
                     4 -> showGoToSubredditDialog()
                     else -> {
                         val sub = menuItems[which].removePrefix("r/")
+                        clearDesktopCookies(CookieManager.getInstance())
                         webView.loadUrl("https://www.reddit.com/r/$sub/")
                     }
                 }
@@ -331,6 +330,8 @@ class MainActivity : AppCompatActivity() {
                         set.add(arr.getString(i))
                     }
                     prefs.edit().putStringSet("synced_subs_acct_$currentAccount", set).apply()
+                    // Clear any desktop cookies triggered by the /subreddits/mine/ fetch
+                    clearDesktopCookies(CookieManager.getInstance())
                     Toast.makeText(this, "Synced ${set.size} subreddits!", Toast.LENGTH_SHORT).show()
                     showSubsDialog()
                 } catch (e: Exception) {
@@ -351,6 +352,7 @@ class MainActivity : AppCompatActivity() {
             .setPositiveButton("Go") { _, _ ->
                 val sub = input.text.toString().trim().removePrefix("r/").removePrefix("/")
                 if (sub.isNotEmpty()) {
+                    clearDesktopCookies(CookieManager.getInstance())
                     webView.loadUrl("https://www.reddit.com/r/$sub/")
                 }
             }
@@ -509,7 +511,6 @@ class MainActivity : AppCompatActivity() {
         }
 
         val css = """
-            /* Hide the nonfunctional top Reddit header, search bar, and For You / Following bar */
             shreddit-app-header,
             reddit-header-large,
             reddit-header-small,
@@ -545,6 +546,20 @@ class MainActivity : AppCompatActivity() {
                     if (style && style.textContent !== cssText) {
                         style.textContent = cssText;
                     }
+                }
+
+                function selectFollowingTab() {
+                    var path = window.location.pathname || '/';
+                    if (path !== '/' && path !== '/best/' && path !== '/best') return;
+                    if (window._followingTabClicked) return;
+
+                    document.querySelectorAll('a, button, [role="tab"]').forEach(function(el) {
+                        var t = (el.innerText || '').trim();
+                        if (t === 'Following' && !window._followingTabClicked) {
+                            window._followingTabClicked = true;
+                            el.click();
+                        }
+                    });
                 }
 
                 function enableGallerySwipe() {
@@ -680,6 +695,7 @@ class MainActivity : AppCompatActivity() {
                         }
                     });
 
+                    selectFollowingTab();
                     shrinkVoteBars();
                 }
 
