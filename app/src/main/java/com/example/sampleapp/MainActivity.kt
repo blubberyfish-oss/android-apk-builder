@@ -212,6 +212,7 @@ class MainActivity : AppCompatActivity() {
                 margin: 0 !important;
                 padding: 4px !important;
                 background: #131b1e !important;
+                contain: layout paint !important;
             }
             shreddit-post [slot="post-media-container"],
             shreddit-post [slot="thumbnail"],
@@ -257,6 +258,7 @@ class MainActivity : AppCompatActivity() {
             shreddit-async-loader[bundlename="get_app_button"],
             xpromo-bottom-bar,
             configured-xpromo-banner,
+            shreddit-experience-tree,
             a[href="#main-content"],
             [data-testid="skip-to-main-content"],
             .skip-to-main-content {
@@ -288,6 +290,21 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
 
+                function removeScrollBlockers() {
+                    document.querySelectorAll('div, section, shreddit-overlay-display').forEach(function(el) {
+                        var st = window.getComputedStyle(el);
+                        if (st.position === 'fixed' && el.offsetHeight > window.innerHeight * 0.4) {
+                            var hasMenu = el.querySelector('a, button, input, [role="menu"], [role="dialog"]');
+                            if (!hasMenu) {
+                                el.style.setProperty('display', 'none', 'important');
+                                el.style.setProperty('pointer-events', 'none', 'important');
+                            }
+                        }
+                    });
+                    document.body.style.removeProperty('overflow');
+                    document.documentElement.style.removeProperty('overflow');
+                }
+
                 function cleanSafe() {
                     document.querySelectorAll('button, a').forEach(function(el) {
                         var t = (el.innerText || '').trim();
@@ -306,14 +323,21 @@ class MainActivity : AppCompatActivity() {
                             el.style.setProperty('display', 'none', 'important');
                         }
                     });
+
+                    removeScrollBlockers();
                 }
 
                 applyStyle();
                 cleanSafe();
 
                 if (!window._redditSafeObserver) {
+                    var timer = null;
                     window._redditSafeObserver = new MutationObserver(function() {
-                        cleanSafe();
+                        if (timer) return;
+                        timer = setTimeout(function() {
+                            timer = null;
+                            cleanSafe();
+                        }, 300);
                     });
                     window._redditSafeObserver.observe(document.documentElement, { childList: true, subtree: true });
                 }
