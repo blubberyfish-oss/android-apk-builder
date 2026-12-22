@@ -148,20 +148,20 @@ class MainActivity : AppCompatActivity() {
             domStorageEnabled = true
             allowContentAccess = true
             allowFileAccess = true
-            useWideViewPort = true
-            loadWithOverviewMode = true
+            useWideViewPort = false
+            loadWithOverviewMode = false
             mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
             javaScriptCanOpenWindowsAutomatically = true
             setSupportMultipleWindows(false)
-            // Keep Mobile in UA and strip "; wv" so Reddit serves the mobile shreddit layout
-            val baseUa = userAgentString.replace("; wv", "")
-            userAgentString = if (baseUa.contains("Mobile", ignoreCase = true)) baseUa else "$baseUa Mobile"
+            userAgentString = "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36"
         }
 
         webView.webChromeClient = WebChromeClient()
 
-        CookieManager.getInstance().setAcceptCookie(true)
-        CookieManager.getInstance().setAcceptThirdPartyCookies(webView, true)
+        val cm = CookieManager.getInstance()
+        cm.setAcceptCookie(true)
+        cm.setAcceptThirdPartyCookies(webView, true)
+        clearDesktopCookies(cm)
 
         webView.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(
@@ -204,6 +204,12 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         })
+    }
+
+    private fun clearDesktopCookies(cm: CookieManager) {
+        cm.setCookie("https://www.reddit.com", "mweb-no-redirect=; Max-Age=0; Domain=.reddit.com; Path=/")
+        cm.setCookie("https://www.reddit.com", "desktop_site=; Max-Age=0; Domain=.reddit.com; Path=/")
+        cm.flush()
     }
 
     private fun showSearchDialog() {
@@ -363,12 +369,15 @@ class MainActivity : AppCompatActivity() {
             if (savedTargetCookies.isNotEmpty()) {
                 savedTargetCookies.split(";").forEach { cookie ->
                     val trimmed = cookie.trim()
-                    if (trimmed.isNotEmpty()) {
+                    if (trimmed.isNotEmpty() &&
+                        !trimmed.startsWith("mweb-no-redirect=") &&
+                        !trimmed.startsWith("desktop_site=")
+                    ) {
                         cm.setCookie("https://www.reddit.com", "$trimmed; Domain=.reddit.com; Path=/")
                     }
                 }
             }
-            cm.flush()
+            clearDesktopCookies(cm)
             currentAccount = targetAccount
             runOnUiThread {
                 acctBtn.text = "Acct $currentAccount"
