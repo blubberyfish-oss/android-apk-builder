@@ -5,7 +5,6 @@ import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
 import android.view.Gravity
-import android.view.View
 import android.view.ViewGroup
 import android.webkit.CookieManager
 import android.webkit.WebChromeClient
@@ -39,9 +38,7 @@ class MainActivity : AppCompatActivity() {
             setBackgroundColor(Color.parseColor("#0B1416"))
         }
 
-        webView = WebView(this).apply {
-            setLayerType(View.LAYER_TYPE_HARDWARE, null)
-        }
+        webView = WebView(this)
 
         swipeRefresh = SwipeRefreshLayout(this).apply {
             layoutParams = LinearLayout.LayoutParams(
@@ -173,8 +170,8 @@ class MainActivity : AppCompatActivity() {
     private fun clearStuckOverlays(view: WebView?) {
         val js = """
             (function() {
-                document.body.style.overflow = 'auto';
-                document.documentElement.style.overflow = 'auto';
+                document.body.style.removeProperty('overflow');
+                document.documentElement.style.removeProperty('overflow');
                 document.querySelectorAll('shreddit-overlay-display, .rpl-bottom-sheet-backdrop').forEach(function(el) {
                     if (!el.innerText || el.innerText.trim().length === 0) {
                         el.style.display = 'none';
@@ -211,28 +208,26 @@ class MainActivity : AppCompatActivity() {
                 -webkit-column-break-inside: avoid !important;
                 width: 100% !important;
                 box-sizing: border-box !important;
-                overflow: hidden !important;
                 border-radius: 8px !important;
                 margin: 0 0 6px 0 !important;
                 padding: 4px !important;
                 background: #131b1e !important;
-                contain: layout paint !important;
             }
-            shreddit-post [slot="post-media-container"],
-            shreddit-post [slot="thumbnail"],
-            shreddit-post img,
-            shreddit-post video {
+            shreddit-feed shreddit-post [slot="post-media-container"],
+            shreddit-feed shreddit-post [slot="thumbnail"],
+            shreddit-feed shreddit-post img,
+            shreddit-feed shreddit-post video {
                 order: -1 !important;
                 width: 100% !important;
                 max-height: 150px !important;
                 object-fit: cover !important;
                 border-radius: 6px !important;
             }
-            shreddit-post [slot="title"],
-            shreddit-post h1,
-            shreddit-post h2,
-            shreddit-post h3,
-            shreddit-post a[slot="title"] {
+            shreddit-feed shreddit-post [slot="title"],
+            shreddit-feed shreddit-post h1,
+            shreddit-feed shreddit-post h2,
+            shreddit-feed shreddit-post h3,
+            shreddit-feed shreddit-post a[slot="title"] {
                 font-size: 11px !important;
                 line-height: 1.25 !important;
                 display: -webkit-box !important;
@@ -241,11 +236,11 @@ class MainActivity : AppCompatActivity() {
                 overflow: hidden !important;
                 margin: 4px 0 2px 0 !important;
             }
-            shreddit-post [slot="text-body"],
-            shreddit-post [slot="credit-bar"] shreddit-join-button {
+            shreddit-feed shreddit-post [slot="text-body"],
+            shreddit-feed shreddit-post [slot="credit-bar"] shreddit-join-button {
                 display: none !important;
             }
-            shreddit-post [slot="credit-bar"] {
+            shreddit-feed shreddit-post [slot="credit-bar"] {
                 font-size: 9px !important;
                 opacity: 0.8 !important;
             }
@@ -288,7 +283,7 @@ class MainActivity : AppCompatActivity() {
 
                 function shrinkVoteBars() {
                     if (!${if (isGridMode) "true" else "false"}) return;
-                    document.querySelectorAll('shreddit-post').forEach(function(post) {
+                    document.querySelectorAll('shreddit-feed shreddit-post').forEach(function(post) {
                         if (post.shadowRoot && !post.shadowRoot.getElementById('compact-vote-style')) {
                             var s = document.createElement('style');
                             s.id = 'compact-vote-style';
@@ -315,21 +310,6 @@ class MainActivity : AppCompatActivity() {
                     });
                 }
 
-                function removeScrollBlockers() {
-                    document.querySelectorAll('div, section, shreddit-overlay-display').forEach(function(el) {
-                        var st = window.getComputedStyle(el);
-                        if (st.position === 'fixed' && el.offsetHeight > window.innerHeight * 0.4) {
-                            var hasMenu = el.querySelector('a, button, input, [role="menu"], [role="dialog"]');
-                            if (!hasMenu) {
-                                el.style.setProperty('display', 'none', 'important');
-                                el.style.setProperty('pointer-events', 'none', 'important');
-                            }
-                        }
-                    });
-                    document.body.style.removeProperty('overflow');
-                    document.documentElement.style.removeProperty('overflow');
-                }
-
                 function cleanSafe() {
                     document.querySelectorAll('button, a').forEach(function(el) {
                         var t = (el.innerText || '').trim();
@@ -350,7 +330,6 @@ class MainActivity : AppCompatActivity() {
                     });
 
                     shrinkVoteBars();
-                    removeScrollBlockers();
                 }
 
                 applyStyle();
@@ -366,7 +345,6 @@ class MainActivity : AppCompatActivity() {
                         }, 300);
                     });
                     window._redditSafeObserver.observe(document.documentElement, { childList: true, subtree: true });
-                    setInterval(removeScrollBlockers, 1000);
                 }
             })();
         """.trimIndent()
