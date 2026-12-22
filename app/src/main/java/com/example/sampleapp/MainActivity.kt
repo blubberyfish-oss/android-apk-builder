@@ -1,6 +1,7 @@
 package com.example.sampleapp
 
 import android.annotation.SuppressLint
+import android.content.Context
 import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
@@ -13,6 +14,7 @@ import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Button
+import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
@@ -25,11 +27,20 @@ class MainActivity : AppCompatActivity() {
     private lateinit var webView: WebView
     private lateinit var swipeRefresh: SwipeRefreshLayout
     private lateinit var gridBtn: Button
+    private lateinit var acctBtn: Button
     private var isGridMode = true
+
+    private val prefs by lazy { getSharedPreferences("reddit_wrap_accounts", Context.MODE_PRIVATE) }
+    private var currentAccount: Int
+        get() = prefs.getInt("active_account", 1)
+        set(value) = prefs.edit().putInt("active_account", value).apply()
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+
+        // Hide the tall default "Reddit Wrap" header bar for more screen space
+        supportActionBar?.hide()
 
         val rootLayout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -66,7 +77,7 @@ class MainActivity : AppCompatActivity() {
             )
             setBackgroundColor(Color.parseColor("#111A1E"))
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(4, 8, 4, 8)
+            setPadding(4, 6, 4, 6)
         }
 
         fun makeNavButton(label: String, onClick: () -> Unit): Button {
@@ -90,10 +101,30 @@ class MainActivity : AppCompatActivity() {
             clearStuckOverlays(webView)
             if (webView.canGoBack()) webView.goBack()
         }
-        val homeBtn = makeNavButton("Home") {
-            clearStuckOverlays(webView)
-            webView.loadUrl("https://www.reddit.com")
+
+        val subsBtn = makeNavButton("Subs") {
+            val labels = arrayOf(
+                "Home",
+                "Popular",
+                "All",
+                "My Subreddits",
+                "Go to r/..."
+            )
+            AlertDialog.Builder(this)
+                .setTitle("Subreddits")
+                .setItems(labels) { _, which ->
+                    clearStuckOverlays(webView)
+                    when (which) {
+                        0 -> webView.loadUrl("https://www.reddit.com")
+                        1 -> webView.loadUrl("https://www.reddit.com/r/popular/")
+                        2 -> webView.loadUrl("https://www.reddit.com/r/all/")
+                        3 -> webView.loadUrl("https://www.reddit.com/subreddits/mine/")
+                        4 -> showGoToSubredditDialog()
+                    }
+                }
+                .show()
         }
+
         val sortBtn = makeNavButton("Sort") {
             val labels = arrayOf("Best", "Hot", "New", "Top (Today)", "Popular")
             val urls = arrayOf(
@@ -111,10 +142,11 @@ class MainActivity : AppCompatActivity() {
                 }
                 .show()
         }
-        val loginBtn = makeNavButton("Login") {
-            clearStuckOverlays(webView)
-            webView.loadUrl("https://www.reddit.com/login/")
+
+        acctBtn = makeNavButton("Acct $currentAccount") {
+            showAccountDialog()
         }
+
         gridBtn = makeNavButton("Grid") {
             isGridMode = !isGridMode
             gridBtn.setTextColor(if (isGridMode) Color.parseColor("#FF4500") else Color.WHITE)
@@ -125,9 +157,9 @@ class MainActivity : AppCompatActivity() {
         gridBtn.setTextColor(if (isGridMode) Color.parseColor("#FF4500") else Color.WHITE)
 
         bottomBar.addView(backBtn)
-        bottomBar.addView(homeBtn)
+        bottomBar.addView(subsBtn)
         bottomBar.addView(sortBtn)
-        bottomBar.addView(loginBtn)
+        bottomBar.addView(acctBtn)
         bottomBar.addView(gridBtn)
 
         rootLayout.addView(swipeRefresh)
@@ -173,6 +205,7 @@ class MainActivity : AppCompatActivity() {
             override fun onPageFinished(view: WebView?, url: String?) {
                 super.onPageFinished(view, url)
                 swipeRefresh.isRefreshing = false
+                saveCookiesForAccount(currentAccount)
                 injectCustomCss(view)
             }
         }
@@ -189,6 +222,84 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         })
+    }
+
+    private fun showGoToSubredditDialog() {
+        val input = EditText(this).apply {
+            hint = "e.g. AskReddit"
+            setSingleLine(true)
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Go to subreddit")
+            .setView(input)
+            .setPositiveButton("Go") { _, _ ->
+                val sub = input.text.toString().trim().removePrefix("r/").removePrefix("/")
+                if (sub.isNotEmpty()) {
+                    webView.loadUrl("https://www.reddit.com/r/$sub/")
+                }
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun saveCookiesForAccount(accountNum: Int) {
+        val cm = CookieManager.getInstance()
+        val cookies = cm.getCookie("https://www.reddit.com") ?: ""
+        prefs.edit().putString("cookies_acct_$accountNum", cookies).apply()
+        cm.flush()
+    }
+
+    private fun switchToAccount(targetAccount: Int) {
+        if (targetAccount == currentAccount) {
+            Toast.makeText(this, "Already on Account $targetAccount", Toast.LENGTH_SHORT).show()
+            return
+        }
+        // Save current account cookies
+        saveCookiesForAccount(currentAccount)
+
+        val cm = CookieManager.getInstance()
+        val savedTargetCookies = prefs.getString("cookies_acct_$targetAccount", "") ?: ""
+
+        cm.removeAllCookies {
+            if (savedTargetCookies.isNotEmpty()) {
+                savedTargetCookies.split(";").forEach { cookie ->
+                    val trimmed = cookie.trim()
+                    if (trimmed.isNotEmpty()) {
+                        cm.setCookie("https://www.reddit.com", "$trimmed; Domain=.reddit.com; Path=/")
+                    }
+                }
+            }
+            cm.flush()
+            currentAccount = targetAccount
+            runOnUiThread {
+                acctBtn.text = "Acct $currentAccount"
+                Toast.makeText(this, "Switched to Account $currentAccount", Toast.LENGTH_SHORT).show()
+                if (savedTargetCookies.isEmpty()) {
+                    webView.loadUrl("https://www.reddit.com/login/")
+                } else {
+                    webView.loadUrl("https://www.reddit.com")
+                }
+            }
+        }
+    }
+
+    private fun showAccountDialog() {
+        val labels = arrayOf(
+            "Account 1${if (currentAccount == 1) " (Active)" else ""}",
+            "Account 2${if (currentAccount == 2) " (Active)" else ""}",
+            "Login Page (Current Account)"
+        )
+        AlertDialog.Builder(this)
+            .setTitle("Accounts")
+            .setItems(labels) { _, which ->
+                clearStuckOverlays(webView)
+                when (which) {
+                    0 -> switchToAccount(1)
+                    1 -> switchToAccount(2)
+                    2 -> webView.loadUrl("https://www.reddit.com/login/")
+                }
+            }
+            .show()
     }
 
     private fun clearStuckOverlays(view: WebView?) {
