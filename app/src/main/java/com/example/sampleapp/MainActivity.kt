@@ -193,7 +193,7 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        webView.loadUrl("https://www.reddit.com")
+        webView.loadUrl("https://www.reddit.com/best/")
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
@@ -228,7 +228,7 @@ class MainActivity : AppCompatActivity() {
             .setItems(menuItems.toTypedArray()) { _, which ->
                 clearStuckOverlays(webView)
                 when (which) {
-                    0 -> webView.loadUrl("https://www.reddit.com")
+                    0 -> webView.loadUrl("https://www.reddit.com/best/")
                     1 -> webView.loadUrl("https://www.reddit.com/r/popular/")
                     2 -> webView.loadUrl("https://www.reddit.com/r/all/")
                     3 -> syncMySubreddits()
@@ -246,9 +246,15 @@ class MainActivity : AppCompatActivity() {
         Toast.makeText(this, "Syncing subscriptions...", Toast.LENGTH_SHORT).show()
         val js = """
             (function() {
-                window._syncedSubsResult = '';
-                fetch('/subreddits/mine/subscriber.json?limit=100', { credentials: 'include' })
-                    .then(function(r) { return r.json(); })
+                window._syncedSubsResult = 'PENDING';
+                fetch('https://www.reddit.com/subreddits/mine/subscriber.json?limit=100', {
+                    credentials: 'include',
+                    headers: { 'Accept': 'application/json' }
+                })
+                    .then(function(r) {
+                        if (!r.ok) throw new Error('HTTP ' + r.status);
+                        return r.json();
+                    })
                     .then(function(data) {
                         var list = (data && data.data && data.data.children) ? data.data.children : [];
                         return list.map(function(c) { return c.data.display_name; });
@@ -256,36 +262,48 @@ class MainActivity : AppCompatActivity() {
                     .then(function(names) {
                         window._syncedSubsResult = JSON.stringify(names);
                     })
-                    .catch(function() {
-                        window._syncedSubsResult = 'ERROR';
+                    .catch(function(err) {
+                        window._syncedSubsResult = 'ERROR:' + (err && err.message ? err.message : 'unknown');
                     });
                 return 'STARTED';
             })();
         """.trimIndent()
 
         webView.evaluateJavascript(js) {
-            webView.postDelayed({
-                webView.evaluateJavascript("window._syncedSubsResult || ''") { raw ->
-                    val cleaned = raw?.trim()?.removeSurrounding("\"")?.replace("\\\"", "\"") ?: ""
-                    if (cleaned == "ERROR" || cleaned.isEmpty()) {
-                        Toast.makeText(this, "Could not sync. Make sure you're logged in on reddit.com.", Toast.LENGTH_SHORT).show()
-                        return@evaluateJavascript
-                    }
-                    try {
-                        val arr = JSONArray(cleaned)
-                        val set = mutableSetOf<String>()
-                        for (i in 0 until arr.length()) {
-                            set.add(arr.getString(i))
-                        }
-                        prefs.edit().putStringSet("synced_subs_acct_$currentAccount", set).apply()
-                        Toast.makeText(this, "Synced ${set.size} subreddits!", Toast.LENGTH_SHORT).show()
-                        showSubsDialog()
-                    } catch (e: Exception) {
-                        Toast.makeText(this, "Sync failed: ${e.message}", Toast.LENGTH_SHORT).show()
-                    }
-                }
-            }, 1500)
+            pollSyncedSubs(attemptsLeft = 10)
         }
+    }
+
+    private fun pollSyncedSubs(attemptsLeft: Int) {
+        if (attemptsLeft <= 0) {
+            Toast.makeText(this, "Sync timed out. Try again on the Home feed.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        webView.postDelayed({
+            webView.evaluateJavascript("window._syncedSubsResult || ''") { raw ->
+                val cleaned = raw?.trim()?.removeSurrounding("\"")?.replace("\\\"", "\"") ?: ""
+                if (cleaned == "PENDING" || cleaned.isEmpty()) {
+                    pollSyncedSubs(attemptsLeft - 1)
+                    return@evaluateJavascript
+                }
+                if (cleaned.startsWith("ERROR:")) {
+                    Toast.makeText(this, "Sync failed (${cleaned.removePrefix("ERROR:")})", Toast.LENGTH_LONG).show()
+                    return@evaluateJavascript
+                }
+                try {
+                    val arr = JSONArray(cleaned)
+                    val set = mutableSetOf<String>()
+                    for (i in 0 until arr.length()) {
+                        set.add(arr.getString(i))
+                    }
+                    prefs.edit().putStringSet("synced_subs_acct_$currentAccount", set).apply()
+                    Toast.makeText(this, "Synced ${set.size} subreddits!", Toast.LENGTH_SHORT).show()
+                    showSubsDialog()
+                } catch (e: Exception) {
+                    Toast.makeText(this, "Sync parse failed: ${e.message}", Toast.LENGTH_LONG).show()
+                }
+            }
+        }, 500)
     }
 
     private fun showGoToSubredditDialog() {
@@ -340,7 +358,7 @@ class MainActivity : AppCompatActivity() {
                 if (savedTargetCookies.isEmpty()) {
                     webView.loadUrl("https://www.reddit.com/login/")
                 } else {
-                    webView.loadUrl("https://www.reddit.com")
+                    webView.loadUrl("https://www.reddit.com/best/")
                 }
             }
         }
@@ -480,6 +498,53 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
 
+                function enableGallerySwipe() {
+                    if (window._gallerySwipeAdded) return;
+                    window._gallerySwipeAdded = true;
+
+                    var startX = 0;
+                    var startY = 0;
+                    var activeGallery = null;
+
+                    document.addEventListener('touchstart', function(e) {
+                        var t = e.touches[0];
+                        startX = t.clientX;
+                        startY = t.clientY;
+                        var path = e.composedPath ? e.composedPath() : [];
+                        activeGallery = path.find(function(el) {
+                            return el.tagName && (
+                                el.tagName.toLowerCase() === 'gallery-carousel' ||
+                                el.tagName.toLowerCase() === 'shreddit-gallery' ||
+                                (el.getAttribute && el.getAttribute('slot') === 'post-media-container')
+                            );
+                        }) || null;
+                    }, { passive: true });
+
+                    document.addEventListener('touchend', function(e) {
+                        if (!activeGallery) return;
+                        var t = e.changedTouches[0];
+                        var dx = t.clientX - startX;
+                        var dy = t.clientY - startY;
+
+                        if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy) * 1.5) {
+                            var targetLabel = dx < 0 ? 'next' : 'previous';
+                            var root = activeGallery.shadowRoot || activeGallery;
+                            var btn = root.querySelector('button[aria-label*="' + targetLabel + '" i]');
+
+                            if (!btn && activeGallery.querySelector) {
+                                var inner = activeGallery.querySelector('gallery-carousel, shreddit-gallery');
+                                if (inner) {
+                                    var innerRoot = inner.shadowRoot || inner;
+                                    btn = innerRoot.querySelector('button[aria-label*="' + targetLabel + '" i]');
+                                }
+                            }
+
+                            if (btn) btn.click();
+                        }
+                        activeGallery = null;
+                    }, { passive: true });
+                }
+
                 function shrinkVoteBars() {
                     if (!${if (isGridMode) "true" else "false"}) return;
                     document.querySelectorAll('shreddit-feed shreddit-post').forEach(function(post) {
@@ -532,6 +597,7 @@ class MainActivity : AppCompatActivity() {
                 }
 
                 applyStyle();
+                enableGallerySwipe();
                 cleanSafe();
 
                 if (!window._redditSafeObserver) {
