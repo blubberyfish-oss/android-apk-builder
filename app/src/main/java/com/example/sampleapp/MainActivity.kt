@@ -103,23 +103,34 @@ class MainActivity : AppCompatActivity() {
         }
 
         val subsBtn = makeNavButton("Subs") {
-            val labels = arrayOf(
+            val saved = prefs.getStringSet("saved_subs", setOf("AskReddit", "mildlyinfuriating", "todayilearned"))
+                ?.toMutableList()
+                ?.sorted()
+                ?: listOf()
+
+            val menuItems = mutableListOf(
                 "Home",
                 "Popular",
                 "All",
-                "My Subreddits",
-                "Go to r/..."
+                "Go to r/...",
+                "+ Save a Subreddit"
             )
+            saved.forEach { menuItems.add("r/$it") }
+
             AlertDialog.Builder(this)
                 .setTitle("Subreddits")
-                .setItems(labels) { _, which ->
+                .setItems(menuItems.toTypedArray()) { _, which ->
                     clearStuckOverlays(webView)
                     when (which) {
                         0 -> webView.loadUrl("https://www.reddit.com")
                         1 -> webView.loadUrl("https://www.reddit.com/r/popular/")
                         2 -> webView.loadUrl("https://www.reddit.com/r/all/")
-                        3 -> webView.loadUrl("https://www.reddit.com/subreddits/mine/")
-                        4 -> showGoToSubredditDialog()
+                        3 -> showGoToSubredditDialog()
+                        4 -> showSaveSubredditDialog()
+                        else -> {
+                            val sub = menuItems[which].removePrefix("r/")
+                            webView.loadUrl("https://www.reddit.com/r/$sub/")
+                        }
                     }
                 }
                 .show()
@@ -242,6 +253,28 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
+    private fun showSaveSubredditDialog() {
+        val input = EditText(this).apply {
+            hint = "e.g. pics"
+            setSingleLine(true)
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Save subreddit")
+            .setView(input)
+            .setPositiveButton("Save") { _, _ ->
+                val sub = input.text.toString().trim().removePrefix("r/").removePrefix("/")
+                if (sub.isNotEmpty()) {
+                    val current = prefs.getStringSet("saved_subs", setOf("AskReddit", "mildlyinfuriating", "todayilearned"))
+                        ?.toMutableSet() ?: mutableSetOf()
+                    current.add(sub)
+                    prefs.edit().putStringSet("saved_subs", current).apply()
+                    Toast.makeText(this, "Saved r/$sub", Toast.LENGTH_SHORT).show()
+                }
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
     private fun saveCookiesForAccount(accountNum: Int) {
         val cm = CookieManager.getInstance()
         val cookies = cm.getCookie("https://www.reddit.com") ?: ""
@@ -254,7 +287,6 @@ class MainActivity : AppCompatActivity() {
             Toast.makeText(this, "Already on Account $targetAccount", Toast.LENGTH_SHORT).show()
             return
         }
-        // Save current account cookies
         saveCookiesForAccount(currentAccount)
 
         val cm = CookieManager.getInstance()
