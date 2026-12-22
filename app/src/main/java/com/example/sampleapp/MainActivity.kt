@@ -86,18 +86,22 @@ class MainActivity : AppCompatActivity() {
         }
 
         val backBtn = makeNavButton("Back") {
+            clearStuckOverlays(webView)
             if (webView.canGoBack()) webView.goBack()
         }
         val homeBtn = makeNavButton("Home") {
+            clearStuckOverlays(webView)
             webView.loadUrl("https://www.reddit.com")
         }
         val subsBtn = makeNavButton("Popular") {
+            clearStuckOverlays(webView)
             webView.loadUrl("https://www.reddit.com/r/popular/")
         }
         gridBtn = makeNavButton("Grid") {
             isGridMode = !isGridMode
             gridBtn.setTextColor(if (isGridMode) Color.parseColor("#FF4500") else Color.WHITE)
             Toast.makeText(this, if (isGridMode) "Grid ON" else "Grid OFF", Toast.LENGTH_SHORT).show()
+            clearStuckOverlays(webView)
             injectCustomCss(webView)
         }
 
@@ -116,7 +120,6 @@ class MainActivity : AppCompatActivity() {
             databaseEnabled = true
             javaScriptCanOpenWindowsAutomatically = true
             setSupportMultipleWindows(false)
-            // Strip "; wv" so Reddit treats this like standard mobile Chrome instead of a restricted WebView
             userAgentString = userAgentString.replace("; wv", "")
         }
 
@@ -156,6 +159,7 @@ class MainActivity : AppCompatActivity() {
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
+                clearStuckOverlays(webView)
                 if (webView.canGoBack()) {
                     webView.goBack()
                 } else {
@@ -163,6 +167,22 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         })
+    }
+
+    private fun clearStuckOverlays(view: WebView?) {
+        val js = """
+            (function() {
+                document.body.style.overflow = 'auto';
+                document.documentElement.style.overflow = 'auto';
+                document.querySelectorAll('shreddit-overlay-display, .rpl-bottom-sheet-backdrop').forEach(function(el) {
+                    if (!el.innerText || el.innerText.trim().length === 0) {
+                        el.style.display = 'none';
+                        el.style.pointerEvents = 'none';
+                    }
+                });
+            })();
+        """.trimIndent()
+        view?.evaluateJavascript(js, null)
     }
 
     private fun injectCustomCss(view: WebView?) {
@@ -181,14 +201,48 @@ class MainActivity : AppCompatActivity() {
             }
             shreddit-feed > article,
             shreddit-feed > shreddit-post {
+                display: flex !important;
+                flex-direction: column !important;
                 width: 100% !important;
                 max-width: 100% !important;
                 min-width: 0 !important;
                 box-sizing: border-box !important;
                 overflow: hidden !important;
                 border-radius: 8px !important;
-                font-size: 11px !important;
                 margin: 0 !important;
+                padding: 4px !important;
+                background: #131b1e !important;
+            }
+            shreddit-post [slot="post-media-container"],
+            shreddit-post [slot="thumbnail"],
+            shreddit-post img,
+            shreddit-post video {
+                order: -1 !important;
+                width: 100% !important;
+                max-height: 140px !important;
+                object-fit: cover !important;
+                border-radius: 6px !important;
+            }
+            shreddit-post [slot="title"],
+            shreddit-post h1,
+            shreddit-post h2,
+            shreddit-post h3,
+            shreddit-post a[slot="title"] {
+                font-size: 11px !important;
+                line-height: 1.25 !important;
+                display: -webkit-box !important;
+                -webkit-line-clamp: 2 !important;
+                -webkit-box-orient: vertical !important;
+                overflow: hidden !important;
+                margin: 4px 0 2px 0 !important;
+            }
+            shreddit-post [slot="text-body"],
+            shreddit-post [slot="credit-bar"] shreddit-join-button {
+                display: none !important;
+            }
+            shreddit-post [slot="credit-bar"] {
+                font-size: 9px !important;
+                opacity: 0.8 !important;
             }
             """
         } else {
@@ -207,6 +261,14 @@ class MainActivity : AppCompatActivity() {
             [data-testid="skip-to-main-content"],
             .skip-to-main-content {
                 display: none !important;
+            }
+            dialog[open],
+            [role="dialog"],
+            [role="menu"],
+            shreddit-dropdown,
+            rpl-dropdown {
+                pointer-events: auto !important;
+                z-index: 999999 !important;
             }
             $gridCss
         """.trimIndent().replace("\n", " ")
@@ -227,7 +289,6 @@ class MainActivity : AppCompatActivity() {
                 }
 
                 function cleanSafe() {
-                    // Auto-click "View more comments" once & hide orange "Open App" button
                     document.querySelectorAll('button, a').forEach(function(el) {
                         var t = (el.innerText || '').trim();
                         if (t === 'View more comments' && !el.dataset.autoClicked) {
@@ -239,7 +300,6 @@ class MainActivity : AppCompatActivity() {
                         }
                     });
 
-                    // Hide "People also ask about" safely
                     document.querySelectorAll('section, aside').forEach(function(el) {
                         var t = (el.innerText || '').trim();
                         if (t.startsWith('People also ask about')) {
