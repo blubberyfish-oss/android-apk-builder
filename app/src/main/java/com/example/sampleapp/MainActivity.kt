@@ -7,6 +7,7 @@ import android.os.Bundle
 import android.view.Gravity
 import android.view.ViewGroup
 import android.webkit.CookieManager
+import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -109,9 +110,10 @@ class MainActivity : AppCompatActivity() {
         webView.settings.apply {
             javaScriptEnabled = true
             domStorageEnabled = true
-            useWideViewPort = true
-            loadWithOverviewMode = true
+            databaseEnabled = true
         }
+
+        webView.webChromeClient = WebChromeClient()
 
         CookieManager.getInstance().setAcceptCookie(true)
         CookieManager.getInstance().setAcceptThirdPartyCookies(webView, true)
@@ -160,21 +162,22 @@ class MainActivity : AppCompatActivity() {
         val gridCss = if (isGridMode) {
             """
             shreddit-feed {
-                display: flex !important;
-                flex-wrap: wrap !important;
+                display: grid !important;
+                grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) !important;
                 gap: 6px !important;
                 padding: 4px !important;
+                align-items: start !important;
             }
-            shreddit-post,
-            article {
-                width: calc(50% - 4px) !important;
-                max-width: calc(50% - 4px) !important;
-                display: inline-block !important;
-                vertical-align: top !important;
+            shreddit-feed > article,
+            shreddit-feed > shreddit-post {
+                width: 100% !important;
+                max-width: 100% !important;
+                min-width: 0 !important;
                 box-sizing: border-box !important;
                 overflow: hidden !important;
                 border-radius: 8px !important;
                 font-size: 11px !important;
+                margin: 0 !important;
             }
             """
         } else {
