@@ -48,7 +48,6 @@ class MainActivity : AppCompatActivity() {
             setOnRefreshListener {
                 webView.reload()
             }
-            // Only allow pull-to-refresh when scrolled to the top
             setOnChildScrollUpCallback { _, _ ->
                 webView.scrollY > 0
             }
@@ -156,51 +155,30 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun injectCustomCss(view: WebView?) {
-        val gridCss = if (isGridMode) {
-            """
-            shreddit-feed,
-            #siteTable {
-                display: grid !important;
-                grid-template-columns: 1fr 1fr !important;
-                gap: 6px !important;
-                padding: 4px !important;
-            }
-            shreddit-post,
-            article,
-            #siteTable > .thing {
-                min-width: 0 !important;
-                border-radius: 8px !important;
-                overflow: hidden !important;
-                font-size: 11px !important;
-                margin: 0 !important;
-            }
-            """
-        } else {
-            ""
-        }
-
+        val gridFlag = if (isGridMode) "true" else "false"
         val css = """
             shreddit-ad-post,
             shreddit-dynamic-ad-link,
             shreddit-comments-page-ad,
             shreddit-async-loader[bundlename="bottom_bar_xpromo"],
             shreddit-async-loader[bundlename*="xpromo"],
+            shreddit-async-loader[bundlename*="pdp_right_rail"],
             shreddit-experience-tree,
             configured-xpromo-banner,
             xpromo-bottom-bar,
-            .configured-xpromo-bottom-sheet {
+            .configured-xpromo-bottom-sheet,
+            a[href="#main-content"],
+            [data-testid="skip-to-main-content"],
+            .skip-to-main-content {
                 display: none !important;
             }
-            html, body {
-                overflow: auto !important;
-                position: static !important;
-            }
-            $gridCss
         """.trimIndent().replace("\n", " ")
 
         val js = """
             (function() {
+                window._gridMode = $gridFlag;
                 var cssText = `$css`;
+
                 function applyStyle() {
                     var style = document.getElementById('custom-reddit-style');
                     if (!style && document.head) {
@@ -213,24 +191,80 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
 
-                function hideAdsAndPrompts() {
+                function applyGridLayout() {
+                    var posts = document.querySelectorAll('shreddit-post, #siteTable > .thing');
+                    var parents = new Set();
+                    posts.forEach(function(p) {
+                        if (p.parentElement) parents.add(p.parentElement);
+                    });
+
+                    parents.forEach(function(container) {
+                        if (window._gridMode && container.querySelectorAll(':scope > shreddit-post, :scope > article, :scope > .thing').length >= 2) {
+                            container.style.setProperty('display', 'grid', 'important');
+                            container.style.setProperty('grid-template-columns', '1fr 1fr', 'important');
+                            container.style.setProperty('gap', '6px', 'important');
+                            container.style.setProperty('padding', '4px', 'important');
+                            container.style.setProperty('align-items', 'start', 'important');
+                            Array.from(container.children).forEach(function(child) {
+                                child.style.setProperty('min-width', '0', 'important');
+                                child.style.setProperty('overflow', 'hidden', 'important');
+                                child.style.setProperty('border-radius', '8px', 'important');
+                                child.style.setProperty('font-size', '11px', 'important');
+                            });
+                        } else if (!window._gridMode && container.style.gridTemplateColumns) {
+                            container.style.removeProperty('display');
+                            container.style.removeProperty('grid-template-columns');
+                            container.style.removeProperty('gap');
+                            container.style.removeProperty('padding');
+                            container.style.removeProperty('align-items');
+                        }
+                    });
+                }
+
+                function cleanPage() {
+                    // 1. Hide "Skip to main content" pill if rendered with any tag
+                    document.querySelectorAll('a, button').forEach(function(el) {
+                        var t = (el.innerText || '').trim();
+                        if (t === 'Skip to main content') {
+                            el.style.setProperty('display', 'none', 'important');
+                        }
+                        // 2. Auto-click "View more comments" once
+                        if (t === 'View more comments' && !el.dataset.autoClicked) {
+                            el.dataset.autoClicked = '1';
+                            el.click();
+                        }
+                    });
+
+                    // 3. Remove known ad web components
                     document.querySelectorAll(
                         'shreddit-ad-post, shreddit-comments-page-ad, shreddit-dynamic-ad-link, xpromo-bottom-bar, configured-xpromo-banner'
                     ).forEach(function(el) {
                         el.style.setProperty('display', 'none', 'important');
                     });
 
-                    document.querySelectorAll('article, shreddit-post, [data-testid="post-container"]').forEach(function(post) {
-                        if (post.getAttribute('data-is-ad') === 'true' || post.hasAttribute('is-promoted')) {
-                            post.style.setProperty('display', 'none', 'important');
-                            return;
-                        }
-                        var text = (post.innerText || '').slice(0, 120);
-                        if (/\u2022\s*Ad\b/i.test(text) || post.querySelector('[data-adclicklocation], a[href*="ad.doubleclick.net"]')) {
-                            post.style.setProperty('display', 'none', 'important');
+                    // 4. Hide "People also ask about" section and ad posts below it
+                    document.querySelectorAll('section, aside, div').forEach(function(el) {
+                        var t = (el.innerText || '').trim();
+                        if (t.startsWith('People also ask about') && el.children.length <= 10) {
+                            el.style.setProperty('display', 'none', 'important');
                         }
                     });
 
+                    // 5. Catch rotated ad cards labeled "• Ad"
+                    document.querySelectorAll('article, shreddit-post, [data-testid="post-container"], shreddit-async-loader, div').forEach(function(el) {
+                        if (el.getAttribute('data-is-ad') === 'true' || el.hasAttribute('is-promoted')) {
+                            el.style.setProperty('display', 'none', 'important');
+                            return;
+                        }
+                        if (el.children.length > 0 && el.children.length <= 8) {
+                            var text = (el.innerText || '').slice(0, 120);
+                            if (/\u2022\s*Ad\b/i.test(text) && !el.querySelector('shreddit-comment')) {
+                                el.style.setProperty('display', 'none', 'important');
+                            }
+                        }
+                    });
+
+                    // 6. Hide the bottom "View in Reddit App" bar
                     document.querySelectorAll('div, section, aside').forEach(function(el) {
                         if (el.children.length > 0 && el.children.length <= 5) {
                             var t = (el.innerText || '').trim();
@@ -242,15 +276,17 @@ class MainActivity : AppCompatActivity() {
                             }
                         }
                     });
+
+                    applyGridLayout();
                 }
 
                 applyStyle();
-                hideAdsAndPrompts();
+                cleanPage();
 
                 if (!window._redditCleanupObserver) {
                     window._redditCleanupObserver = new MutationObserver(function() {
                         applyStyle();
-                        hideAdsAndPrompts();
+                        cleanPage();
                     });
                     window._redditCleanupObserver.observe(document.documentElement, { childList: true, subtree: true });
                 }
