@@ -36,6 +36,14 @@ class MainActivity : AppCompatActivity() {
         get() = prefs.getInt("active_account", 1)
         set(value) = prefs.edit().putInt("active_account", value).apply()
 
+    private val blockedDesktopCookies = listOf(
+        "mweb-no-redirect",
+        "desktop_site",
+        "reddit_desktop",
+        "no_mweb",
+        "redesign_optout"
+    )
+
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -187,6 +195,7 @@ class MainActivity : AppCompatActivity() {
             override fun onPageFinished(view: WebView?, url: String?) {
                 super.onPageFinished(view, url)
                 swipeRefresh.isRefreshing = false
+                clearDesktopCookies(CookieManager.getInstance())
                 saveCookiesForAccount(currentAccount)
                 injectCustomCss(view)
             }
@@ -207,8 +216,9 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun clearDesktopCookies(cm: CookieManager) {
-        cm.setCookie("https://www.reddit.com", "mweb-no-redirect=; Max-Age=0; Domain=.reddit.com; Path=/")
-        cm.setCookie("https://www.reddit.com", "desktop_site=; Max-Age=0; Domain=.reddit.com; Path=/")
+        blockedDesktopCookies.forEach { name ->
+            cm.setCookie("https://www.reddit.com", "$name=; Max-Age=0; Domain=.reddit.com; Path=/")
+        }
         cm.flush()
     }
 
@@ -259,7 +269,7 @@ class MainActivity : AppCompatActivity() {
                     4 -> showGoToSubredditDialog()
                     else -> {
                         val sub = menuItems[which].removePrefix("r/")
-                        webView.loadUrl("https://www.reddit.com/r/$sub/hot/")
+                        webView.loadUrl("https://www.reddit.com/r/$sub/")
                     }
                 }
             }
@@ -341,7 +351,7 @@ class MainActivity : AppCompatActivity() {
             .setPositiveButton("Go") { _, _ ->
                 val sub = input.text.toString().trim().removePrefix("r/").removePrefix("/")
                 if (sub.isNotEmpty()) {
-                    webView.loadUrl("https://www.reddit.com/r/$sub/hot/")
+                    webView.loadUrl("https://www.reddit.com/r/$sub/")
                 }
             }
             .setNegativeButton("Cancel", null)
@@ -369,10 +379,7 @@ class MainActivity : AppCompatActivity() {
             if (savedTargetCookies.isNotEmpty()) {
                 savedTargetCookies.split(";").forEach { cookie ->
                     val trimmed = cookie.trim()
-                    if (trimmed.isNotEmpty() &&
-                        !trimmed.startsWith("mweb-no-redirect=") &&
-                        !trimmed.startsWith("desktop_site=")
-                    ) {
+                    if (trimmed.isNotEmpty() && blockedDesktopCookies.none { trimmed.startsWith("$it=") }) {
                         cm.setCookie("https://www.reddit.com", "$trimmed; Domain=.reddit.com; Path=/")
                     }
                 }
