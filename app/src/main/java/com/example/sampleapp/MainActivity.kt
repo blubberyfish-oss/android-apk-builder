@@ -196,8 +196,17 @@ class MainActivity : AppCompatActivity() {
                 padding: 4px !important;
                 align-items: start !important;
             }
-            shreddit-feed > :not(shreddit-post):not(article) {
+            shreddit-feed > hr,
+            shreddit-feed > shreddit-ad-post {
                 display: none !important;
+            }
+            shreddit-feed > faceplate-partial,
+            shreddit-feed > shreddit-async-loader,
+            shreddit-feed > div:not(:has(shreddit-post)) {
+                grid-column: 1 / -1 !important;
+                min-height: 1px !important;
+                margin: 0 !important;
+                padding: 0 !important;
             }
             shreddit-feed > article,
             shreddit-feed > shreddit-post {
@@ -244,6 +253,15 @@ class MainActivity : AppCompatActivity() {
             shreddit-post [slot="credit-bar"] {
                 font-size: 9px !important;
                 opacity: 0.8 !important;
+            }
+            shreddit-post [slot="action-bar"],
+            shreddit-post faceplate-number,
+            shreddit-post button[aria-label*="upvote"],
+            shreddit-post button[aria-label*="downvote"] {
+                transform: scale(0.78) !important;
+                transform-origin: left center !important;
+                margin: 0 !important;
+                padding: 0 !important;
             }
             """
         } else {
