@@ -1,0 +1,60 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Dark rounded background -->
+    <path
+        android:fillColor="#0B1416"
+        android:pathData="M24,0h60c13.25,0 24,10.75 24,24v60c0,13.25 -10.75,24 -24,24h-60c-13.25,0 -24,-10.75 -24,-24v-60c0,-13.25 10.75,-24 24,-24z" />
+
+    <!-- Orange wrap swoosh -->
+    <path
+        android:strokeColor="#FF4500"
+        android:strokeWidth="5.5"
+        android:strokeLineCap="round"
+        android:fillColor="#00000000"
+        android:pathData="M26,40 C26,18 82,18 82,38 C82,58 26,58 26,72 C26,90 82,90 82,68" />
+
+    <!-- Antenna -->
+    <path
+        android:strokeColor="#FF4500"
+        android:strokeWidth="4"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:fillColor="#00000000"
+        android:pathData="M54,40 L59,25 L71,27" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M71,22 A5,5 0 1,1 70.99,22 Z" />
+
+    <!-- Ears -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M34,46 A7,7 0 1,1 33.99,46 Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M74,46 A7,7 0 1,1 73.99,46 Z" />
+
+    <!-- Head -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M54,39 C70,39 80,47 80,58 C80,69 70,76 54,76 C38,76 28,69 28,58 C28,47 38,39 54,39 Z" />
+
+    <!-- Eyes -->
+    <path
+        android:fillColor="#FF4500"
+        android:pathData="M44,53 A4.5,4.5 0 1,1 43.99,53 Z" />
+    <path
+        android:fillColor="#FF4500"
+        android:pathData="M64,53 A4.5,4.5 0 1,1 63.99,53 Z" />
+
+    <!-- Smile -->
+    <path
+        android:strokeColor="#FF4500"
+        android:strokeWidth="3.5"
+        android:strokeLineCap="round"
+        android:fillColor="#00000000"
+        android:pathData="M43,64 C47,69 61,69 65,64" />
+</vector>
