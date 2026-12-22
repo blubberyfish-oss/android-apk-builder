@@ -235,7 +235,7 @@ class MainActivity : AppCompatActivity() {
                     4 -> showGoToSubredditDialog()
                     else -> {
                         val sub = menuItems[which].removePrefix("r/")
-                        webView.loadUrl("https://www.reddit.com/r/$sub/")
+                        webView.loadUrl("https://www.reddit.com/r/$sub/hot/")
                     }
                 }
             }
@@ -317,7 +317,7 @@ class MainActivity : AppCompatActivity() {
             .setPositiveButton("Go") { _, _ ->
                 val sub = input.text.toString().trim().removePrefix("r/").removePrefix("/")
                 if (sub.isNotEmpty()) {
-                    webView.loadUrl("https://www.reddit.com/r/$sub/")
+                    webView.loadUrl("https://www.reddit.com/r/$sub/hot/")
                 }
             }
             .setNegativeButton("Cancel", null)
@@ -527,15 +527,19 @@ class MainActivity : AppCompatActivity() {
                         var dy = t.clientY - startY;
 
                         if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy) * 1.5) {
-                            var targetLabel = dx < 0 ? 'next' : 'previous';
+                            var isNext = dx < 0;
+                            var selector = isNext
+                                ? 'button[aria-label*="next" i]'
+                                : 'button[aria-label*="prev" i], button[aria-label*="back" i]';
+
                             var root = activeGallery.shadowRoot || activeGallery;
-                            var btn = root.querySelector('button[aria-label*="' + targetLabel + '" i]');
+                            var btn = root.querySelector(selector);
 
                             if (!btn && activeGallery.querySelector) {
                                 var inner = activeGallery.querySelector('gallery-carousel, shreddit-gallery');
                                 if (inner) {
                                     var innerRoot = inner.shadowRoot || inner;
-                                    btn = innerRoot.querySelector('button[aria-label*="' + targetLabel + '" i]');
+                                    btn = innerRoot.querySelector(selector);
                                 }
                             }
 
@@ -543,6 +547,40 @@ class MainActivity : AppCompatActivity() {
                         }
                         activeGallery = null;
                     }, { passive: true });
+                }
+
+                function interceptGridImageClicks() {
+                    if (window._gridClickAdded) return;
+                    window._gridClickAdded = true;
+
+                    document.addEventListener('click', function(e) {
+                        if (!${if (isGridMode) "true" else "false"}) return;
+                        var path = e.composedPath ? e.composedPath() : [];
+                        var inFeed = path.some(function(el) {
+                            return el.tagName && el.tagName.toLowerCase() === 'shreddit-feed';
+                        });
+                        if (!inFeed) return;
+
+                        var media = path.find(function(el) {
+                            return el.getAttribute && (
+                                el.getAttribute('slot') === 'post-media-container' ||
+                                el.getAttribute('slot') === 'thumbnail'
+                            );
+                        });
+                        if (!media) return;
+
+                        var post = path.find(function(el) {
+                            return el.tagName && el.tagName.toLowerCase() === 'shreddit-post';
+                        });
+                        if (!post) return;
+
+                        var permalink = post.getAttribute('permalink');
+                        if (permalink) {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            window.location.href = permalink;
+                        }
+                    }, true);
                 }
 
                 function shrinkVoteBars() {
@@ -598,6 +636,7 @@ class MainActivity : AppCompatActivity() {
 
                 applyStyle();
                 enableGallerySwipe();
+                interceptGridImageClicks();
                 cleanSafe();
 
                 if (!window._redditSafeObserver) {
