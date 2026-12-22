@@ -12,6 +12,7 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Button
 import android.widget.LinearLayout
+import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
@@ -92,6 +93,7 @@ class MainActivity : AppCompatActivity() {
         gridBtn = makeNavButton("Grid") {
             isGridMode = !isGridMode
             gridBtn.setTextColor(if (isGridMode) Color.parseColor("#FF4500") else Color.WHITE)
+            Toast.makeText(this, if (isGridMode) "Grid ON" else "Grid OFF", Toast.LENGTH_SHORT).show()
             injectCustomCss(webView)
         }
 
@@ -158,16 +160,18 @@ class MainActivity : AppCompatActivity() {
         val gridCss = if (isGridMode) {
             """
             shreddit-feed {
-                display: grid !important;
-                grid-template-columns: 1fr 1fr !important;
+                display: flex !important;
+                flex-wrap: wrap !important;
                 gap: 6px !important;
                 padding: 4px !important;
             }
-            shreddit-feed > article,
-            shreddit-feed > shreddit-post,
-            shreddit-feed > div {
-                width: 100% !important;
-                min-width: 0 !important;
+            shreddit-post,
+            article {
+                width: calc(50% - 4px) !important;
+                max-width: calc(50% - 4px) !important;
+                display: inline-block !important;
+                vertical-align: top !important;
+                box-sizing: border-box !important;
                 overflow: hidden !important;
                 border-radius: 8px !important;
                 font-size: 11px !important;
@@ -182,9 +186,8 @@ class MainActivity : AppCompatActivity() {
             shreddit-dynamic-ad-link,
             shreddit-comments-page-ad,
             shreddit-async-loader[bundlename="bottom_bar_xpromo"],
-            configured-xpromo-banner,
             xpromo-bottom-bar,
-            .configured-xpromo-bottom-sheet,
+            configured-xpromo-banner,
             a[href="#main-content"],
             [data-testid="skip-to-main-content"],
             .skip-to-main-content {
@@ -196,57 +199,14 @@ class MainActivity : AppCompatActivity() {
         val js = """
             (function() {
                 var cssText = `$css`;
-
-                function applyStyle() {
-                    var style = document.getElementById('custom-reddit-style');
-                    if (!style && document.head) {
-                        style = document.createElement('style');
-                        style.id = 'custom-reddit-style';
-                        document.head.appendChild(style);
-                    }
-                    if (style && style.textContent !== cssText) {
-                        style.textContent = cssText;
-                    }
+                var style = document.getElementById('custom-reddit-style');
+                if (!style && document.head) {
+                    style = document.createElement('style');
+                    style.id = 'custom-reddit-style';
+                    document.head.appendChild(style);
                 }
-
-                function cleanPage() {
-                    // 1. Hide "Skip to main content" & auto-click "View more comments"
-                    document.querySelectorAll('a, button').forEach(function(el) {
-                        var t = (el.innerText || '').trim();
-                        if (t === 'Skip to main content') {
-                            el.style.setProperty('display', 'none', 'important');
-                        }
-                        if (t === 'View more comments' && !el.dataset.autoClicked) {
-                            el.dataset.autoClicked = '1';
-                            el.click();
-                        }
-                    });
-
-                    // 2. Remove explicit ad & promo web components only
-                    document.querySelectorAll(
-                        'shreddit-ad-post, shreddit-comments-page-ad, shreddit-dynamic-ad-link, xpromo-bottom-bar, configured-xpromo-banner'
-                    ).forEach(function(el) {
-                        el.style.setProperty('display', 'none', 'important');
-                    });
-
-                    // 3. Hide "People also ask about" section safely
-                    document.querySelectorAll('section, aside').forEach(function(el) {
-                        var t = (el.innerText || '').trim();
-                        if (t.startsWith('People also ask about') && t.length < 600) {
-                            el.style.setProperty('display', 'none', 'important');
-                        }
-                    });
-                }
-
-                applyStyle();
-                cleanPage();
-
-                if (!window._redditCleanupObserver) {
-                    window._redditCleanupObserver = new MutationObserver(function() {
-                        applyStyle();
-                        cleanPage();
-                    });
-                    window._redditCleanupObserver.observe(document.documentElement, { childList: true, subtree: true });
+                if (style) {
+                    style.textContent = cssText;
                 }
             })();
         """.trimIndent()
