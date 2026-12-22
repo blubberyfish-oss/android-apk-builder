@@ -2,24 +2,99 @@ package com.example.sampleapp
 
 import android.annotation.SuppressLint
 import android.content.Intent
+import android.graphics.Color
 import android.os.Bundle
+import android.view.Gravity
+import android.view.ViewGroup
 import android.webkit.CookieManager
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.Button
+import android.widget.LinearLayout
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
 
 class MainActivity : AppCompatActivity() {
 
     private lateinit var webView: WebView
+    private var isGridMode = false
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        webView = WebView(this)
-        setContentView(webView)
+        // Root vertical layout: WebView on top, Bottom Bar on bottom
+        val rootLayout = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+            setBackgroundColor(Color.parseColor("#0B1416"))
+        }
+
+        webView = WebView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                0,
+                1f
+            )
+        }
+
+        val bottomBar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+            setBackgroundColor(Color.parseColor("#111A1E"))
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(8, 8, 8, 8)
+        }
+
+        fun makeNavButton(label: String, onClick: () -> Unit): Button {
+            return Button(this).apply {
+                text = label
+                textSize = 11f
+                setTextColor(Color.WHITE)
+                setBackgroundColor(Color.TRANSPARENT)
+                isAllCaps = false
+                layoutParams = LinearLayout.LayoutParams(
+                    0,
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    1f
+                )
+                setOnClickListener { onClick() }
+            }
+        }
+
+        val backBtn = makeNavButton("Back") {
+            if (webView.canGoBack()) webView.goBack()
+        }
+        val homeBtn = makeNavButton("Home") {
+            webView.loadUrl("https://www.reddit.com")
+        }
+        val subsBtn = makeNavButton("Subs") {
+            webView.loadUrl("https://www.reddit.com/subreddits")
+        }
+        val refreshBtn = makeNavButton("Refresh") {
+            webView.reload()
+        }
+        val gridBtn = makeNavButton("Grid") {
+            isGridMode = !isGridMode
+            injectCustomCss(webView)
+        }
+
+        bottomBar.addView(backBtn)
+        bottomBar.addView(homeBtn)
+        bottomBar.addView(subsBtn)
+        bottomBar.addView(refreshBtn)
+        bottomBar.addView(gridBtn)
+
+        rootLayout.addView(webView)
+        rootLayout.addView(bottomBar)
+        setContentView(rootLayout)
 
         webView.settings.apply {
             javaScriptEnabled = true
@@ -71,6 +146,24 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun injectCustomCss(view: WebView?) {
+        val gridCss = if (isGridMode) {
+            """
+            shreddit-feed {
+                display: grid !important;
+                grid-template-columns: 1fr 1fr !important;
+                gap: 6px !important;
+                padding: 4px !important;
+            }
+            shreddit-post {
+                border-radius: 8px !important;
+                overflow: hidden !important;
+                font-size: 11px !important;
+            }
+            """
+        } else {
+            ""
+        }
+
         val css = """
             shreddit-ad-post,
             shreddit-dynamic-ad-link,
@@ -87,6 +180,7 @@ class MainActivity : AppCompatActivity() {
                 overflow: auto !important;
                 position: static !important;
             }
+            $gridCss
         """.trimIndent().replace("\n", " ")
 
         val js = """
@@ -105,14 +199,12 @@ class MainActivity : AppCompatActivity() {
                 }
 
                 function hideAdsAndPrompts() {
-                    // Remove known ad web components
                     document.querySelectorAll(
                         'shreddit-ad-post, shreddit-comments-page-ad, shreddit-dynamic-ad-link, xpromo-bottom-bar, configured-xpromo-banner'
                     ).forEach(function(el) {
                         el.style.setProperty('display', 'none', 'important');
                     });
 
-                    // Catch rotated ad cards labeled "Ad" or "Promoted"
                     document.querySelectorAll('article, shreddit-post, [data-testid="post-container"]').forEach(function(post) {
                         if (post.getAttribute('data-is-ad') === 'true' || post.hasAttribute('is-promoted')) {
                             post.style.setProperty('display', 'none', 'important');
@@ -124,7 +216,6 @@ class MainActivity : AppCompatActivity() {
                         }
                     });
 
-                    // Hide the bottom "View in Reddit App" bar even if rendered in a generic container
                     document.querySelectorAll('div, section, aside').forEach(function(el) {
                         if (el.children.length > 0 && el.children.length <= 5) {
                             var t = (el.innerText || '').trim();
