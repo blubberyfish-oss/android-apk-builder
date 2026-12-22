@@ -21,6 +21,7 @@ import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
+import org.json.JSONArray
 
 class MainActivity : AppCompatActivity() {
 
@@ -103,37 +104,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         val subsBtn = makeNavButton("Subs") {
-            val saved = prefs.getStringSet("saved_subs", setOf("AskReddit", "mildlyinfuriating", "todayilearned"))
-                ?.toMutableList()
-                ?.sorted()
-                ?: listOf()
-
-            val menuItems = mutableListOf(
-                "Home",
-                "Popular",
-                "All",
-                "Go to r/...",
-                "+ Save a Subreddit"
-            )
-            saved.forEach { menuItems.add("r/$it") }
-
-            AlertDialog.Builder(this)
-                .setTitle("Subreddits")
-                .setItems(menuItems.toTypedArray()) { _, which ->
-                    clearStuckOverlays(webView)
-                    when (which) {
-                        0 -> webView.loadUrl("https://www.reddit.com")
-                        1 -> webView.loadUrl("https://www.reddit.com/r/popular/")
-                        2 -> webView.loadUrl("https://www.reddit.com/r/all/")
-                        3 -> showGoToSubredditDialog()
-                        4 -> showSaveSubredditDialog()
-                        else -> {
-                            val sub = menuItems[which].removePrefix("r/")
-                            webView.loadUrl("https://www.reddit.com/r/$sub/")
-                        }
-                    }
-                }
-                .show()
+            showSubsDialog()
         }
 
         val sortBtn = makeNavButton("Sort") {
@@ -201,7 +172,8 @@ class MainActivity : AppCompatActivity() {
                 val url = request?.url ?: return false
                 val host = url.host ?: return false
 
-                if (host.contains("reddit.com") || host.contains("redd.it")) {
+                // Keep Reddit and RedGIFs links inside the app
+                if (host.contains("reddit.com") || host.contains("redd.it") || host.contains("redgifs.com")) {
                     return false
                 }
 
@@ -235,6 +207,87 @@ class MainActivity : AppCompatActivity() {
         })
     }
 
+    private fun showSubsDialog() {
+        val cacheKey = "synced_subs_acct_$currentAccount"
+        val synced = prefs.getStringSet(cacheKey, emptySet())
+            ?.toMutableList()
+            ?.sortedBy { it.lowercase() }
+            ?: emptyList()
+
+        val menuItems = mutableListOf(
+            "Home",
+            "Popular",
+            "All",
+            "↻ Sync My Subscriptions (Acct $currentAccount)",
+            "Go to r/..."
+        )
+        synced.forEach { menuItems.add("r/$it") }
+
+        AlertDialog.Builder(this)
+            .setTitle("Subreddits (${synced.size} synced)")
+            .setItems(menuItems.toTypedArray()) { _, which ->
+                clearStuckOverlays(webView)
+                when (which) {
+                    0 -> webView.loadUrl("https://www.reddit.com")
+                    1 -> webView.loadUrl("https://www.reddit.com/r/popular/")
+                    2 -> webView.loadUrl("https://www.reddit.com/r/all/")
+                    3 -> syncMySubreddits()
+                    4 -> showGoToSubredditDialog()
+                    else -> {
+                        val sub = menuItems[which].removePrefix("r/")
+                        webView.loadUrl("https://www.reddit.com/r/$sub/")
+                    }
+                }
+            }
+            .show()
+    }
+
+    private fun syncMySubreddits() {
+        Toast.makeText(this, "Syncing subscriptions...", Toast.LENGTH_SHORT).show()
+        val js = """
+            (function() {
+                window._syncedSubsResult = '';
+                fetch('/subreddits/mine/subscriber.json?limit=100', { credentials: 'include' })
+                    .then(function(r) { return r.json(); })
+                    .then(function(data) {
+                        var list = (data && data.data && data.data.children) ? data.data.children : [];
+                        return list.map(function(c) { return c.data.display_name; });
+                    })
+                    .then(function(names) {
+                        window._syncedSubsResult = JSON.stringify(names);
+                    })
+                    .catch(function() {
+                        window._syncedSubsResult = 'ERROR';
+                    });
+                return 'STARTED';
+            })();
+        """.trimIndent()
+
+        webView.evaluateJavascript(js) {
+            webView.postDelayed({
+                webView.evaluateJavascript("window._syncedSubsResult || ''") { raw ->
+                    val cleaned = raw?.trim()?.removeSurrounding("\"")?.replace("\\\"", "\"") ?: ""
+                    if (cleaned == "ERROR" || cleaned.isEmpty()) {
+                        Toast.makeText(this, "Could not sync. Make sure you're logged in on reddit.com.", Toast.LENGTH_SHORT).show()
+                        return@evaluateJavascript
+                    }
+                    try {
+                        val arr = JSONArray(cleaned)
+                        val set = mutableSetOf<String>()
+                        for (i in 0 until arr.length()) {
+                            set.add(arr.getString(i))
+                        }
+                        prefs.edit().putStringSet("synced_subs_acct_$currentAccount", set).apply()
+                        Toast.makeText(this, "Synced ${set.size} subreddits!", Toast.LENGTH_SHORT).show()
+                        showSubsDialog()
+                    } catch (e: Exception) {
+                        Toast.makeText(this, "Sync failed: ${e.message}", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }, 1500)
+        }
+    }
+
     private fun showGoToSubredditDialog() {
         val input = EditText(this).apply {
             hint = "e.g. AskReddit"
@@ -247,28 +300,6 @@ class MainActivity : AppCompatActivity() {
                 val sub = input.text.toString().trim().removePrefix("r/").removePrefix("/")
                 if (sub.isNotEmpty()) {
                     webView.loadUrl("https://www.reddit.com/r/$sub/")
-                }
-            }
-            .setNegativeButton("Cancel", null)
-            .show()
-    }
-
-    private fun showSaveSubredditDialog() {
-        val input = EditText(this).apply {
-            hint = "e.g. pics"
-            setSingleLine(true)
-        }
-        AlertDialog.Builder(this)
-            .setTitle("Save subreddit")
-            .setView(input)
-            .setPositiveButton("Save") { _, _ ->
-                val sub = input.text.toString().trim().removePrefix("r/").removePrefix("/")
-                if (sub.isNotEmpty()) {
-                    val current = prefs.getStringSet("saved_subs", setOf("AskReddit", "mildlyinfuriating", "todayilearned"))
-                        ?.toMutableSet() ?: mutableSetOf()
-                    current.add(sub)
-                    prefs.edit().putStringSet("saved_subs", current).apply()
-                    Toast.makeText(this, "Saved r/$sub", Toast.LENGTH_SHORT).show()
                 }
             }
             .setNegativeButton("Cancel", null)
@@ -319,6 +350,7 @@ class MainActivity : AppCompatActivity() {
         val labels = arrayOf(
             "Account 1${if (currentAccount == 1) " (Active)" else ""}",
             "Account 2${if (currentAccount == 2) " (Active)" else ""}",
+            "Settings (Preferences)",
             "Login Page (Current Account)"
         )
         AlertDialog.Builder(this)
@@ -328,7 +360,8 @@ class MainActivity : AppCompatActivity() {
                 when (which) {
                     0 -> switchToAccount(1)
                     1 -> switchToAccount(2)
-                    2 -> webView.loadUrl("https://www.reddit.com/login/")
+                    2 -> webView.loadUrl("https://www.reddit.com/settings/preferences")
+                    3 -> webView.loadUrl("https://www.reddit.com/login/")
                 }
             }
             .show()
