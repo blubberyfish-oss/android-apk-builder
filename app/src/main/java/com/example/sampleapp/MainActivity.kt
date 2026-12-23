@@ -1131,10 +1131,7 @@ class MainActivity : AppCompatActivity() {
             html.rw-grid-on shreddit-feed > faceplate-batch {
                 display: contents !important;
             }
-            html.rw-grid-on shreddit-feed > *:empty,
-            html.rw-grid-on shreddit-feed > hr,
-            html.rw-grid-on shreddit-feed > shreddit-ad-post,
-            html.rw-grid-on shreddit-feed > shreddit-async-loader {
+            html.rw-grid-on shreddit-feed > :not(shreddit-post):not(article):not(faceplate-batch) {
                 display: none !important;
             }
             html.rw-grid-on shreddit-feed > article,
@@ -1515,7 +1512,7 @@ class MainActivity : AppCompatActivity() {
                                     display: block !important;
                                     margin-top: 4px !important;
                                 }
-                                div.flex {
+                                div.flex:not([data-testid="action-row"]) {
                                     order: 3 !important;
                                     flex-direction: column !important;
                                     align-items: stretch !important;
@@ -1537,9 +1534,11 @@ class MainActivity : AppCompatActivity() {
                                 }
                                 [data-testid="action-row"],
                                 .action-row,
-                                [slot="action-bar"],
-                                div:has(> button[aria-label*="upvote"]),
-                                div:has(> faceplate-number) {
+                                [slot="action-bar"] {
+                                    display: flex !important;
+                                    flex-direction: row !important;
+                                    flex-wrap: nowrap !important;
+                                    align-items: center !important;
                                     transform: scale(0.55) !important;
                                     transform-origin: left center !important;
                                     margin-top: -4px !important;
