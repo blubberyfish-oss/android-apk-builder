@@ -1120,9 +1120,9 @@ class MainActivity : AppCompatActivity() {
         val gridCss = if (isGridMode) {
             """
             html.rw-grid-on shreddit-feed {
-                display: flex !important;
-                flex-wrap: wrap !important;
-                align-items: flex-start !important;
+                display: grid !important;
+                grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+                align-items: start !important;
                 gap: 6px !important;
                 padding: 4px !important;
                 margin-top: 0px !important;
@@ -1143,9 +1143,8 @@ class MainActivity : AppCompatActivity() {
             html.rw-grid-on shreddit-feed > faceplate-batch > shreddit-post {
                 display: flex !important;
                 flex-direction: column !important;
-                flex: 0 0 calc(50% - 3px) !important;
-                width: calc(50% - 3px) !important;
-                max-width: calc(50% - 3px) !important;
+                width: 100% !important;
+                max-width: 100% !important;
                 min-width: 0 !important;
                 box-sizing: border-box !important;
                 border-radius: 10px !important;
@@ -1341,7 +1340,6 @@ class MainActivity : AppCompatActivity() {
                     });
                 }
 
-                // Given a preview.redd.it URL, find the matching hidden full-res i.redd.it img in the same post
                 function resolveFullResFromPost(previewImg, post) {
                     var src = previewImg ? (previewImg.currentSrc || previewImg.src || '') : '';
                     var imgs = [];
@@ -1509,10 +1507,16 @@ class MainActivity : AppCompatActivity() {
                                 slot[name="thumbnail"] {
                                     order: 1 !important;
                                     display: block !important;
+                                    margin-top: 0 !important;
+                                    padding-top: 0 !important;
                                 }
                                 slot[name="credit-bar"] {
                                     order: 2 !important;
                                     display: block !important;
+                                    margin-top: 4px !important;
+                                }
+                                div.flex {
+                                    order: 3 !important;
                                 }
                                 slot[name="title"] {
                                     order: 3 !important;
@@ -1520,6 +1524,14 @@ class MainActivity : AppCompatActivity() {
                                 }
                                 rpl-action-bar {
                                     order: 4 !important;
+                                    margin-top: 2px !important;
+                                }
+                                slot[name="post-topper"],
+                                slot[name="related-community-recommendation"],
+                                slot[name="ssr-post-content-header"],
+                                slot[name="post-stats-entry-point"],
+                                slot[name="post-insights-panel"] {
+                                    order: 5 !important;
                                 }
                                 [data-testid="action-row"],
                                 .action-row,
