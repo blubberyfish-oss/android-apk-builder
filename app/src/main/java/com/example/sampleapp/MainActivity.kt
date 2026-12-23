@@ -957,12 +957,14 @@ class MainActivity : AppCompatActivity() {
                 margin-bottom: -8px !important;
                 opacity: 0.85 !important;
             }
-            shreddit-feed shreddit-post [slot="credit-bar"] faceplate-timeago,
-            shreddit-feed shreddit-post [slot="credit-bar"] time {
+            shreddit-feed shreddit-post [slot="credit-bar"] faceplate-timeago {
                 display: inline-block !important;
-                transform: scale(1.18) !important;
+                transform: scale(0.85) !important;
                 transform-origin: left center !important;
-                opacity: 0.85 !important;
+                opacity: 0.78 !important;
+            }
+            shreddit-feed shreddit-post [slot="credit-bar"] time {
+                transform: none !important;
             }
             """
         } else {
