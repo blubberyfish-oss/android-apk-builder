@@ -1176,26 +1176,14 @@ class MainActivity : AppCompatActivity() {
                         var post = path.find(function(el) {
                             return el.tagName && el.tagName.toLowerCase() === 'shreddit-post';
                         });
-                        if (!post) return;
+                        if (post) saveScrollForFeed();
 
-                        saveScrollForFeed();
-
-                        if (!${if (isGridMode) "true" else "false"}) return;
-                        var media = path.find(function(el) {
-                            return el.getAttribute && (
-                                el.getAttribute('slot') === 'post-media-container' ||
-                                el.getAttribute('slot') === 'thumbnail'
-                            );
+                        // Let spoiler, NSFW, and gallery buttons pass straight through
+                        var hitControl = path.some(function(el) {
+                            var tag = (el.tagName || '').toLowerCase();
+                            return tag === 'button' || (el.getAttribute && el.getAttribute('role') === 'button');
                         });
-                        if (!media) return;
-
-                        var linkEl = post.querySelector('a[slot="title"], a[href*="/comments/"]');
-                        var permalink = post.getAttribute('permalink') || (linkEl ? linkEl.getAttribute('href') : '');
-                        if (permalink) {
-                            e.preventDefault();
-                            e.stopPropagation();
-                            window.location.href = new URL(permalink, window.location.origin).href;
-                        }
+                        if (hitControl) return;
                     }, true);
                 }
 
@@ -1207,21 +1195,17 @@ class MainActivity : AppCompatActivity() {
                         if ((window.location.pathname || '').indexOf('/comments/') === -1) return;
 
                         var path = e.composedPath ? e.composedPath() : [];
+
+                        // Never hijack gallery arrows, spoiler buttons, or other controls
+                        var hitControl = path.some(function(el) {
+                            var tag = (el.tagName || '').toLowerCase();
+                            return tag === 'button' || (el.getAttribute && el.getAttribute('role') === 'button');
+                        });
+                        if (hitControl) return;
+
                         var img = path.find(function(el) {
                             return el.tagName && el.tagName.toLowerCase() === 'img';
                         });
-                        if (!img) {
-                            var mediaWrap = path.find(function(el) {
-                                return el.tagName && (
-                                    el.tagName.toLowerCase() === 'zoomable-img' ||
-                                    el.tagName.toLowerCase() === 'shreddit-media-lightbox-listener' ||
-                                    (el.getAttribute && el.getAttribute('slot') === 'post-media-container')
-                                );
-                            });
-                            if (mediaWrap && mediaWrap.querySelector) {
-                                img = mediaWrap.querySelector('img');
-                            }
-                        }
                         if (!img) return;
 
                         var src = img.currentSrc || img.src || '';
@@ -1276,6 +1260,11 @@ class MainActivity : AppCompatActivity() {
                 }
 
                 function cleanSafe() {
+                    var vp = document.querySelector('meta[name="viewport"]');
+                    if (vp && vp.content.indexOf('user-scalable=yes') === -1) {
+                        vp.content = 'width=device-width, initial-scale=1, maximum-scale=5, user-scalable=yes';
+                    }
+
                     updateGridClass();
                     document.body.style.removeProperty('overflow');
                     document.documentElement.style.removeProperty('overflow');
