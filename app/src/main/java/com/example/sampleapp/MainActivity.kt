@@ -34,6 +34,9 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
 import org.json.JSONArray
 import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
+import kotlin.concurrent.thread
 
 class MainActivity : AppCompatActivity() {
 
@@ -47,6 +50,14 @@ class MainActivity : AppCompatActivity() {
     private var currentAccount: Int
         get() = prefs.getInt("active_account", 1)
         set(value) = prefs.edit().putInt("active_account", value).apply()
+
+    // Default raw Gist URL (you can also override this anytime in Acct -> Set Gist JS URL)
+    private var gistJsUrl: String
+        get() = prefs.getString("gist_js_url", "") ?: ""
+        set(value) = prefs.edit().putString("gist_js_url", value.trim()).apply()
+
+    @Volatile
+    private var cachedRemoteJs: String? = null
 
     private val blockedDesktopCookies = listOf(
         "mweb-no-redirect",
@@ -72,6 +83,54 @@ class MainActivity : AppCompatActivity() {
                 val cb = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                 cb.setPrimaryClip(ClipData.newPlainText("RedditDOM", text))
                 Toast.makeText(this@MainActivity, "DOM copied (${text.length} chars) — paste it in chat", Toast.LENGTH_LONG).show()
+            }
+        }
+
+        @JavascriptInterface
+        fun isGridModeEnabled(): Boolean = isGridMode
+    }
+
+    private fun fetchAndInjectRemoteJs(view: WebView?, forceRefresh: Boolean = false) {
+        val urlStr = gistJsUrl
+        if (urlStr.isBlank()) {
+            // No Gist URL set yet — use built-in fallback
+            injectBuiltInJs(view)
+            return
+        }
+
+        if (!forceRefresh && !cachedRemoteJs.isNullOrBlank()) {
+            view?.evaluateJavascript(cachedRemoteJs!!, null)
+            return
+        }
+
+        thread {
+            try {
+                // Bust GitHub/CDN cache when pulling latest edit
+                val sep = if (urlStr.contains("?")) "&" else "?"
+                val conn = URL("$urlStr${sep}_cb=${System.currentTimeMillis()}").openConnection() as HttpURLConnection
+                conn.connectTimeout = 5000
+                conn.readTimeout = 5000
+                conn.setRequestProperty("Cache-Control", "no-cache")
+                val code = conn.responseCode
+                if (code in 200..299) {
+                    val script = conn.inputStream.bufferedReader().use { it.readText() }
+                    if (script.isNotBlank()) {
+                        cachedRemoteJs = script
+                        runOnUiThread {
+                            view?.evaluateJavascript(script, null)
+                        }
+                        return@thread
+                    }
+                }
+                runOnUiThread {
+                    Toast.makeText(this, "Gist fetch HTTP $code — using fallback", Toast.LENGTH_SHORT).show()
+                    injectBuiltInJs(view)
+                }
+            } catch (e: Exception) {
+                runOnUiThread {
+                    Toast.makeText(this, "Gist fetch failed — using fallback", Toast.LENGTH_SHORT).show()
+                    injectBuiltInJs(view)
+                }
             }
         }
     }
@@ -277,6 +336,8 @@ class MainActivity : AppCompatActivity() {
             )
             addView(webView)
             setOnRefreshListener {
+                // Clear cached Gist JS on pull-to-refresh so edits apply immediately
+                cachedRemoteJs = null
                 webView.reload()
             }
             setOnChildScrollUpCallback { _, _ ->
@@ -519,7 +580,7 @@ class MainActivity : AppCompatActivity() {
                 saveCookiesForAccount(currentAccount)
                 recordHistoryIfPost(url, view?.title)
                 updateSortButtonLabel(url)
-                injectCustomCss(view)
+                fetchAndInjectRemoteJs(view)
             }
         }
 
@@ -652,6 +713,7 @@ class MainActivity : AppCompatActivity() {
         title: String,
         hint: String,
         confirmLabel: String,
+        initialText: String = "",
         onConfirm: (String) -> Unit
     ) {
         val containerBg = GradientDrawable().apply {
@@ -685,6 +747,7 @@ class MainActivity : AppCompatActivity() {
 
         val input = EditText(this).apply {
             this.hint = hint
+            if (initialText.isNotEmpty()) setText(initialText)
             setHintTextColor(Color.parseColor("#7D949E"))
             setTextColor(Color.parseColor("#F0F6F8"))
             textSize = 14f
@@ -734,9 +797,7 @@ class MainActivity : AppCompatActivity() {
             setOnClickListener {
                 val text = input.text.toString().trim()
                 dialog.dismiss()
-                if (text.isNotEmpty()) {
-                    onConfirm(text)
-                }
+                onConfirm(text)
             }
         }
 
@@ -828,8 +889,10 @@ class MainActivity : AppCompatActivity() {
             hint = "Search Reddit...",
             confirmLabel = "Search"
         ) { query ->
-            clearStuckOverlays(webView)
-            webView.loadUrl("https://www.reddit.com/search/?q=${Uri.encode(query)}")
+            if (query.isNotEmpty()) {
+                clearStuckOverlays(webView)
+                webView.loadUrl("https://www.reddit.com/search/?q=${Uri.encode(query)}")
+            }
         }
     }
 
@@ -989,10 +1052,13 @@ class MainActivity : AppCompatActivity() {
 
     private fun showAccountDialog() {
         val gridLabel = if (isGridMode) "Grid Mode: ON  (Tap to turn OFF)" else "Grid Mode: OFF  (Tap to turn ON)"
+        val gistLabel = if (gistJsUrl.isNotBlank()) "↻ Reload Gist JS" else "Set Gist JS URL"
         val labels = listOf(
             "Account 1${if (currentAccount == 1) "  • Active" else ""}",
             "Account 2${if (currentAccount == 2) "  • Active" else ""}",
             gridLabel,
+            gistLabel,
+            "Edit Gist JS URL",
             "History (Viewed Posts)",
             "Settings (Preferences)",
             "Login Page (Current Account)"
@@ -1005,11 +1071,39 @@ class MainActivity : AppCompatActivity() {
                 2 -> {
                     isGridMode = !isGridMode
                     Toast.makeText(this, if (isGridMode) "Grid ON" else "Grid OFF", Toast.LENGTH_SHORT).show()
-                    injectCustomCss(webView)
+                    fetchAndInjectRemoteJs(webView)
                 }
-                3 -> showHistoryDialog()
-                4 -> webView.loadUrl("https://www.reddit.com/settings/preferences")
-                5 -> webView.loadUrl("https://www.reddit.com/login/")
+                3 -> {
+                    if (gistJsUrl.isNotBlank()) {
+                        cachedRemoteJs = null
+                        fetchAndInjectRemoteJs(webView, forceRefresh = true)
+                        Toast.makeText(this, "Reloading Gist JS...", Toast.LENGTH_SHORT).show()
+                    } else {
+                        showGistUrlDialog()
+                    }
+                }
+                4 -> showGistUrlDialog()
+                5 -> showHistoryDialog()
+                6 -> webView.loadUrl("https://www.reddit.com/settings/preferences")
+                7 -> webView.loadUrl("https://www.reddit.com/login/")
+            }
+        }
+    }
+
+    private fun showGistUrlDialog() {
+        showStyledInputDialog(
+            title = "Raw GitHub Gist JS URL",
+            hint = "https://gist.githubusercontent.com/...",
+            confirmLabel = "Save",
+            initialText = gistJsUrl
+        ) { url ->
+            gistJsUrl = url
+            cachedRemoteJs = null
+            if (url.isNotEmpty()) {
+                Toast.makeText(this, "Saved! Reloading Gist JS...", Toast.LENGTH_SHORT).show()
+                fetchAndInjectRemoteJs(webView, forceRefresh = true)
+            } else {
+                Toast.makeText(this, "Cleared — using built-in JS", Toast.LENGTH_SHORT).show()
             }
         }
     }
@@ -1077,37 +1171,9 @@ class MainActivity : AppCompatActivity() {
                         el.style.setProperty('display', 'none', 'important');
                         el.style.setProperty('pointer-events', 'none', 'important');
                     });
-
-                    var vh = window.innerHeight || 800;
-                    var vw = window.innerWidth || 400;
-                    root.querySelectorAll('*').forEach(function(el) {
-                        var tag = (el.tagName || '').toLowerCase();
-                        if (tag === 'html' || tag === 'body' || tag === 'main' ||
-                            tag === 'shreddit-app' || tag === 'shreddit-feed' ||
-                            tag === 'shreddit-post' || tag === 'shreddit-comment-tree') return;
-
-                        if (el.querySelector && el.querySelector('shreddit-post, shreddit-feed, shreddit-comment-tree, main')) return;
-
-                        var cs = window.getComputedStyle(el);
-                        if (!cs) return;
-                        if (cs.position === 'fixed') {
-                            var r = el.getBoundingClientRect();
-                            var z = parseInt(cs.zIndex, 10) || 0;
-                            var coversBottom = (r.bottom >= vh - 20 && r.height >= vh * 0.25 && r.width >= vw * 0.7);
-                            var coversScreen = (r.width >= vw * 0.8 && r.height >= vh * 0.8);
-                            if ((coversBottom || coversScreen) && z >= 1) {
-                                el.style.setProperty('display', 'none', 'important');
-                                el.style.setProperty('pointer-events', 'none', 'important');
-                            }
-                        }
-                        if (el.shadowRoot) {
-                            nukeInRoot(el.shadowRoot);
-                        }
-                    });
                 }
 
                 nukeInRoot(document);
-
                 if (restoreY > 0) {
                     setTimeout(function() { window.scrollTo(0, restoreY); }, 50);
                 }
@@ -1116,494 +1182,18 @@ class MainActivity : AppCompatActivity() {
         view?.evaluateJavascript(js, null)
     }
 
-    private fun injectCustomCss(view: WebView?) {
-        val gridCss = if (isGridMode) {
-            """
-            html.rw-grid-on shreddit-feed {
-                display: grid !important;
-                grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
-                align-items: start !important;
-                gap: 6px !important;
-                padding: 4px !important;
-                margin-top: 0px !important;
-                overflow-anchor: none !important;
-            }
-            html.rw-grid-on shreddit-feed > faceplate-batch {
-                display: contents !important;
-            }
-            html.rw-grid-on shreddit-feed > :not(shreddit-post):not(article):not(faceplate-batch) {
-                display: none !important;
-            }
-            html.rw-grid-on shreddit-feed > article,
-            html.rw-grid-on shreddit-feed > shreddit-post,
-            html.rw-grid-on shreddit-feed > faceplate-batch > article,
-            html.rw-grid-on shreddit-feed > faceplate-batch > shreddit-post {
-                display: flex !important;
-                flex-direction: column !important;
-                width: 100% !important;
-                max-width: 100% !important;
-                min-width: 0 !important;
-                box-sizing: border-box !important;
-                border-radius: 10px !important;
-                border: 1px solid #243036 !important;
-                margin: 0 !important;
-                padding: 5px !important;
-                background: #131b1e !important;
-                overflow: hidden !important;
-                position: relative !important;
-            }
-            html.rw-grid-on shreddit-feed shreddit-post[post-type="link"] > div > div,
-            html.rw-grid-on shreddit-feed shreddit-post[post-type="link"] .flex-row {
-                flex-direction: column !important;
-                align-items: stretch !important;
-            }
-            html.rw-grid-on shreddit-feed shreddit-post img:not([src*="profileIcon"]):not([src*="avatar"]):not([src*="communityIcon"]),
-            html.rw-grid-on shreddit-feed shreddit-post video {
-                width: 100% !important;
-                height: auto !important;
-                max-height: 220px !important;
-                object-fit: cover !important;
-                border-radius: 8px !important;
-                display: block !important;
-            }
-            html.rw-grid-on shreddit-feed shreddit-post [slot="title"],
-            html.rw-grid-on shreddit-feed shreddit-post a[slot="title"],
-            html.rw-grid-on shreddit-feed shreddit-post h1,
-            html.rw-grid-on shreddit-feed shreddit-post h2,
-            html.rw-grid-on shreddit-feed shreddit-post h3 {
-                width: 100% !important;
-                min-width: 0 !important;
-                font-size: 11px !important;
-                line-height: 1.25 !important;
-                display: -webkit-box !important;
-                -webkit-line-clamp: 2 !important;
-                -webkit-box-orient: vertical !important;
-                overflow: hidden !important;
-                margin: 3px 0 2px 0 !important;
-                word-break: normal !important;
-                overflow-wrap: break-word !important;
-            }
-            html.rw-grid-on shreddit-feed shreddit-post [slot="text-body"],
-            html.rw-grid-on shreddit-feed shreddit-post shreddit-join-button {
-                display: none !important;
-            }
-            """
-        } else {
-            ""
-        }
-
-        val css = """
-            html, body, shreddit-app, shreddit-feed {
-                overflow-anchor: none !important;
-            }
-            shreddit-app,
-            shreddit-app > *,
-            #subgrid-container,
-            main#main-content,
-            [data-testid="main-content"],
-            shreddit-feed {
-                padding-top: 0px !important;
-                margin-top: 0px !important;
-                --shreddit-header-height: 0px !important;
-                --shreddit-header-large-height: 0px !important;
-            }
-            gallery-carousel, shreddit-gallery {
-                touch-action: pan-x pan-y pinch-zoom !important;
-            }
-            shreddit-app-header,
-            reddit-header-large,
-            reddit-header-small,
-            header.v2,
-            [data-testid="frontpage-sidebar"],
-            shreddit-sort-dropdown,
-            #subgrid-container > .masthead,
-            shreddit-ad-post,
-            shreddit-dynamic-ad-link,
-            shreddit-comments-page-ad,
-            shreddit-async-loader[bundlename="bottom_bar_xpromo"],
-            shreddit-async-loader[bundlename="get_app_button"],
-            shreddit-async-loader[bundlename="xpromo_bottom_bar"],
-            shreddit-async-loader[bundlename="xpromo_nsfw_blocking_modal"],
-            xpromo-bottom-bar,
-            configured-xpromo-banner,
-            a[href="#main-content"],
-            [data-testid="skip-to-main-content"],
-            .skip-to-main-content {
-                display: none !important;
-                pointer-events: none !important;
-            }
-            $gridCss
-        """.trimIndent().replace("\n", " ")
-
+    private fun injectBuiltInJs(view: WebView?) {
+        val gridFlag = if (isGridMode) "true" else "false"
         val js = """
             (function() {
-                var cssText = `$css`;
-                function applyStyle() {
-                    var style = document.getElementById('custom-reddit-style');
-                    if (!style && document.head) {
-                        style = document.createElement('style');
-                        style.id = 'custom-reddit-style';
-                        document.head.appendChild(style);
-                    }
-                    if (style && style.textContent !== cssText) {
-                        style.textContent = cssText;
-                    }
-                }
-
-                function updateGridClass() {
-                    var path = window.location.pathname || '/';
-                    var isProfile = (path.indexOf('/user/') === 0 || path.indexOf('/u/') === 0);
-                    var shouldGrid = ${if (isGridMode) "true" else "false"} && !isProfile;
-                    document.documentElement.classList.toggle('rw-grid-on', shouldGrid);
-                }
-
-                function selectFollowingTab() {
-                    var path = window.location.pathname || '/';
-                    if (path !== '/' && path !== '/best/' && path !== '/best') return;
-                    if (window._followingTabClicked) return;
-
-                    document.querySelectorAll('a, button, [role="tab"]').forEach(function(el) {
-                        var t = (el.innerText || '').trim();
-                        if (t === 'Following' && !window._followingTabClicked) {
-                            window._followingTabClicked = true;
-                            el.click();
-                        }
-                    });
-                }
-
-                function setSwipeRefresh(enabled) {
-                    try {
-                        if (window.AndroidBridge && window.AndroidBridge.setSwipeRefreshEnabled) {
-                            window.AndroidBridge.setSwipeRefreshEnabled(enabled);
-                        }
-                    } catch (e) {}
-                }
-
-                function enableNativeGalleryTouch() {
-                    if (window._galleryTouchAdded) return;
-                    window._galleryTouchAdded = true;
-
-                    document.addEventListener('touchstart', function(e) {
-                        var path = e.composedPath ? e.composedPath() : [];
-                        var inGallery = path.some(function(el) {
-                            var tag = (el.tagName || '').toLowerCase();
-                            return tag === 'gallery-carousel' || tag === 'shreddit-gallery';
-                        });
-                        if (inGallery) {
-                            setSwipeRefresh(false);
-                        }
-                    }, { passive: true });
-
-                    document.addEventListener('touchend', function() {
-                        setSwipeRefresh(true);
-                    }, { passive: true });
-
-                    document.addEventListener('touchcancel', function() {
-                        setSwipeRefresh(true);
-                    }, { passive: true });
-                }
-
-                function isRealControl(el) {
-                    if (!el || !el.tagName) return false;
-                    var tag = el.tagName.toLowerCase();
-                    var role = el.getAttribute ? (el.getAttribute('role') || '') : '';
-                    if (tag !== 'button' && role !== 'button') return false;
-
-                    var label = ((el.getAttribute && el.getAttribute('aria-label')) || '').toLowerCase();
-                    var text = (el.innerText || '').trim().toLowerCase();
-                    var testid = ((el.getAttribute && el.getAttribute('data-testid')) || '').toLowerCase();
-
-                    if (
-                        label.includes('next') || label.includes('prev') ||
-                        label.includes('right') || label.includes('left') ||
-                        label.includes('upvote') || label.includes('downvote') ||
-                        label.includes('comment') || label.includes('share') ||
-                        label.includes('spoiler') || label.includes('nsfw') ||
-                        text.includes('view spoiler') || text.includes('view nsfw') ||
-                        testid.includes('spoiler') || testid.includes('nsfw')
-                    ) {
-                        return true;
-                    }
-                    return false;
-                }
-
-                function collectImgsDeep(root, out) {
-                    if (!root || !root.querySelectorAll) return;
-                    root.querySelectorAll('img').forEach(function(img) {
-                        if (img.currentSrc || img.src) out.push(img);
-                    });
-                    root.querySelectorAll('*').forEach(function(el) {
-                        if (el.shadowRoot) collectImgsDeep(el.shadowRoot, out);
-                    });
-                }
-
-                function resolveFullResFromPost(previewImg, post) {
-                    var src = previewImg ? (previewImg.currentSrc || previewImg.src || '') : '';
-                    var imgs = [];
-                    collectImgsDeep(post, imgs);
-
-                    var idMatch = src.match(/([a-z0-9]{10,})\.(jpe?g|png|gif|webp)/i);
-                    if (idMatch) {
-                        var id = idMatch[1];
-                        for (var i = 0; i < imgs.length; i++) {
-                            var cand = imgs[i].currentSrc || imgs[i].src || '';
-                            if (cand.indexOf('i.redd.it/') !== -1 && cand.indexOf(id) !== -1) {
-                                return cand;
-                            }
-                        }
-                    }
-
-                    try {
-                        var u = new URL(src, window.location.href);
-                        if (u.pathname === '/media' && u.searchParams.get('url')) {
-                            return u.searchParams.get('url');
-                        }
-                        if (u.hostname === 'preview.redd.it' && u.pathname.match(/\.(jpe?g|png|gif|webp)$/i)) {
-                            var nameOnly = u.pathname.split('-').pop();
-                            return 'https://i.redd.it/' + nameOnly;
-                        }
-                    } catch (err) {}
-
-                    if (post) {
-                        var contentHref = post.getAttribute('content-href') || '';
-                        if (/\.(jpe?g|png|gif|webp)(\?|$)/i.test(contentHref) || contentHref.indexOf('i.redd.it') !== -1) {
-                            return contentHref;
-                        }
-                    }
-
-                    return src;
-                }
-
-                function findImgAtPoint(root, x, y) {
-                    var imgs = [];
-                    collectImgsDeep(root, imgs);
-                    for (var i = 0; i < imgs.length; i++) {
-                        var img = imgs[i];
-                        var src = img.currentSrc || img.src || '';
-                        if (src.indexOf('avatar') !== -1 || src.indexOf('communityIcon') !== -1 || src.indexOf('emoji') !== -1) continue;
-                        var r = img.getBoundingClientRect();
-                        if (r.width >= 100 && r.height >= 100 && x >= r.left && x <= r.right && y >= r.top && y <= r.bottom) {
-                            return img;
-                        }
-                    }
-                    return null;
-                }
-
-                function openPostFullResFromEvent(e, x, y) {
-                    if ((window.location.pathname || '').indexOf('/comments/') === -1) return false;
-
-                    var path = e.composedPath ? e.composedPath() : [];
-                    if (path.some(isRealControl)) return false;
-
-                    var inCommentsOrActions = path.some(function(el) {
-                        var tag = (el.tagName || '').toLowerCase();
-                        return tag === 'shreddit-comment-tree' || tag === 'shreddit-comment' || tag === 'shreddit-comments-page-tools';
-                    });
-                    if (inCommentsOrActions) return false;
-
-                    var post = path.find(function(el) {
-                        return el.tagName && el.tagName.toLowerCase() === 'shreddit-post';
-                    }) || document.querySelector('shreddit-post');
-                    if (!post) return false;
-
-                    var img = findImgAtPoint(post, x, y);
-                    if (!img) return false;
-
-                    var fullRes = resolveFullResFromPost(img, post);
-                    if (!fullRes || fullRes.indexOf('http') !== 0) return false;
-
-                    e.preventDefault();
-                    e.stopPropagation();
-                    e.stopImmediatePropagation();
-                    window.location.assign(fullRes);
-                    return true;
-                }
-
-                function interceptGridImageClicks() {
-                    if (window._gridClickAdded) return;
-                    window._gridClickAdded = true;
-
-                    document.addEventListener('click', function(e) {
-                        var path = e.composedPath ? e.composedPath() : [];
-                        var post = path.find(function(el) {
-                            return el.tagName && el.tagName.toLowerCase() === 'shreddit-post';
-                        });
-                        if (!post) return;
-
-                        var inFeed = !!post.closest('shreddit-feed');
-                        if (!inFeed) return;
-
-                        if (path.some(isRealControl)) return;
-
-                        var hitMedia = path.some(function(el) {
-                            var tag = (el.tagName || '').toLowerCase();
-                            if (tag === 'img' || tag === 'zoomable-img' || tag === 'shreddit-media-lightbox-listener' || tag === 'gallery-carousel' || tag === 'shreddit-gallery') {
-                                return true;
-                            }
-                            if (el.getAttribute) {
-                                var slot = el.getAttribute('slot');
-                                if (slot === 'post-media-container' || slot === 'thumbnail') return true;
-                            }
-                            return false;
-                        });
-                        if (!hitMedia) return;
-
-                        var linkEl = post.querySelector('a[slot="title"], a[href*="/comments/"]');
-                        var permalink = post.getAttribute('permalink') || (linkEl ? linkEl.getAttribute('href') : '');
-                        if (permalink) {
-                            e.preventDefault();
-                            e.stopPropagation();
-                            e.stopImmediatePropagation();
-                            window.location.href = new URL(permalink, window.location.origin).href;
-                        }
-                    }, true);
-                }
-
-                function interceptPostImageZoom() {
-                    if (window._postImgZoomAdded) return;
-                    window._postImgZoomAdded = true;
-
-                    document.addEventListener('click', function(e) {
-                        openPostFullResFromEvent(e, e.clientX, e.clientY);
-                    }, true);
-
-                    var tapX = 0;
-                    var tapY = 0;
-                    document.addEventListener('touchstart', function(e) {
-                        if (e.touches.length === 1) {
-                            tapX = e.touches[0].clientX;
-                            tapY = e.touches[0].clientY;
-                        }
-                    }, { passive: true });
-
-                    document.addEventListener('touchend', function(e) {
-                        if (e.changedTouches.length !== 1) return;
-                        var endX = e.changedTouches[0].clientX;
-                        var endY = e.changedTouches[0].clientY;
-                        if (Math.abs(endX - tapX) < 12 && Math.abs(endY - tapY) < 12) {
-                            openPostFullResFromEvent(e, endX, endY);
-                        }
-                    }, true);
-                }
-
-                function reorderShadowPostsAndShrinkVotes() {
-                    if (!${if (isGridMode) "true" else "false"}) return;
-                    var path = window.location.pathname || '/';
-                    if (path.indexOf('/user/') === 0 || path.indexOf('/u/') === 0) return;
-
-                    document.querySelectorAll('shreddit-feed shreddit-post').forEach(function(post) {
-                        if (post.shadowRoot && !post.shadowRoot.getElementById('rw-shadow-layout')) {
-                            var s = document.createElement('style');
-                            s.id = 'rw-shadow-layout';
-                            s.textContent = `
-                                :host {
-                                    display: flex !important;
-                                    flex-direction: column !important;
-                                }
-                                slot[name="post-media-container"],
-                                slot[name="thumbnail"] {
-                                    order: 1 !important;
-                                    display: block !important;
-                                    margin-top: 0 !important;
-                                    padding-top: 0 !important;
-                                }
-                                slot[name="credit-bar"] {
-                                    order: 2 !important;
-                                    display: block !important;
-                                    margin-top: 4px !important;
-                                }
-                                div.flex:not([data-testid="action-row"]) {
-                                    order: 3 !important;
-                                    display: block !important;
-                                }
-                                slot[name="title"] {
-                                    order: 3 !important;
-                                    display: block !important;
-                                }
-                                rpl-action-bar {
-                                    display: block !important;
-                                    order: 99 !important;
-                                    margin-top: 2px !important;
-                                }
-                                slot[name="post-topper"],
-                                slot[name="related-community-recommendation"],
-                                slot[name="ssr-post-content-header"],
-                                slot[name="post-stats-entry-point"],
-                                slot[name="post-insights-panel"] {
-                                    order: 100 !important;
-                                }
-                                [data-testid="action-row"],
-                                .action-row,
-                                [slot="action-bar"] {
-                                    order: 99 !important;
-                                    display: flex !important;
-                                    flex-direction: row !important;
-                                    flex-wrap: nowrap !important;
-                                    align-items: center !important;
-                                    transform: scale(0.55) !important;
-                                    transform-origin: left center !important;
-                                    margin-top: -4px !important;
-                                    margin-bottom: -8px !important;
-                                }
-                            `;
-                            post.shadowRoot.appendChild(s);
-                        }
-                    });
-                }
-
-                function cleanSafe() {
-                    var vp = document.querySelector('meta[name="viewport"]');
-                    if (vp && vp.content.indexOf('user-scalable=yes') === -1) {
-                        vp.content = 'width=device-width, initial-scale=1, maximum-scale=5, user-scalable=yes';
-                    }
-
-                    updateGridClass();
-                    document.body.style.removeProperty('overflow');
-                    document.documentElement.style.removeProperty('overflow');
-
-                    var isPostPage = (window.location.pathname || '').indexOf('/comments/') !== -1;
-                    document.querySelectorAll('button, a').forEach(function(el) {
-                        var t = (el.innerText || '').trim();
-                        if (isPostPage && t === 'View more comments' && !el.dataset.autoClicked) {
-                            el.dataset.autoClicked = '1';
-                            el.click();
-                        }
-                        if (t === 'Open App') {
-                            el.style.setProperty('display', 'none', 'important');
-                        }
-                    });
-
-                    document.querySelectorAll('section, aside').forEach(function(el) {
-                        var t = (el.innerText || '').trim();
-                        if (t.startsWith('People also ask about')) {
-                            el.style.setProperty('display', 'none', 'important');
-                        }
-                    });
-
-                    selectFollowingTab();
-                    reorderShadowPostsAndShrinkVotes();
-                }
-
-                try { applyStyle(); } catch (e) {}
-                try { enableNativeGalleryTouch(); } catch (e) {}
-                try { interceptGridImageClicks(); } catch (e) {}
-                try { interceptPostImageZoom(); } catch (e) {}
-                try { cleanSafe(); } catch (e) {}
-
-                if (!window._redditSafeObserver) {
-                    var timer = null;
-                    window._redditSafeObserver = new MutationObserver(function() {
-                        if (timer) return;
-                        timer = setTimeout(function() {
-                            timer = null;
-                            try { cleanSafe(); } catch (e) {}
-                        }, 600);
-                    });
-                    window._redditSafeObserver.observe(document.documentElement, { childList: true, subtree: true });
-                }
+                var isGrid = (window.AndroidBridge && window.AndroidBridge.isGridModeEnabled)
+                    ? window.AndroidBridge.isGridModeEnabled()
+                    : $gridFlag;
+                var path = window.location.pathname || '/';
+                var isProfile = (path.indexOf('/user/') === 0 || path.indexOf('/u/') === 0);
+                document.documentElement.classList.toggle('rw-grid-on', isGrid && !isProfile);
             })();
         """.trimIndent()
-
         view?.evaluateJavascript(js, null)
     }
 }
