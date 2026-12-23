@@ -793,7 +793,7 @@ class MainActivity : AppCompatActivity() {
                     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', keyCode: 27, bubbles: true, cancelable: true }));
                 } catch (e) {}
 
-                // 2. Smoothly override any !important scroll locks without creating nested scroll containers
+                // 2. Smoothly override any !important scroll locks without forcing position: static / overflow-x: hidden
                 var s = document.getElementById('rw-scroll-unlock');
                 if (!s && document.head) {
                     s = document.createElement('style');
@@ -801,13 +801,9 @@ class MainActivity : AppCompatActivity() {
                     s.textContent =
                         'html, body { ' +
                         '  overflow-y: visible !important; ' +
-                        '  overflow-x: hidden !important; ' +
-                        '  position: static !important; ' +
-                        '  top: auto !important; ' +
                         '  touch-action: pan-y !important; ' +
                         '  pointer-events: auto !important; ' +
-                        '} ' +
-                        'body.overflow-hidden, html.overflow-hidden { overflow-y: visible !important; }';
+                        '}';
                     document.head.appendChild(s);
                 }
 
@@ -903,6 +899,9 @@ class MainActivity : AppCompatActivity() {
                 margin-top: 0px !important;
                 align-items: start !important;
             }
+            html.rw-grid-on shreddit-feed > faceplate-batch {
+                display: contents !important;
+            }
             html.rw-grid-on shreddit-feed > *:empty,
             html.rw-grid-on shreddit-feed > hr,
             html.rw-grid-on shreddit-feed > shreddit-ad-post,
@@ -913,7 +912,9 @@ class MainActivity : AppCompatActivity() {
                 display: none !important;
             }
             html.rw-grid-on shreddit-feed > article,
-            html.rw-grid-on shreddit-feed > shreddit-post {
+            html.rw-grid-on shreddit-feed > shreddit-post,
+            html.rw-grid-on shreddit-feed > faceplate-batch > article,
+            html.rw-grid-on shreddit-feed > faceplate-batch > shreddit-post {
                 display: flex !important;
                 flex-direction: column !important;
                 min-width: 0 !important;
@@ -1067,7 +1068,7 @@ class MainActivity : AppCompatActivity() {
                         window._packRaf = null;
                         var feed = document.querySelector('shreddit-feed');
                         if (!feed) return;
-                        feed.querySelectorAll(':scope > article, :scope > shreddit-post').forEach(packCard);
+                        feed.querySelectorAll('shreddit-post, article').forEach(packCard);
                     });
                 }
 
@@ -1141,8 +1142,8 @@ class MainActivity : AppCompatActivity() {
                         if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy) * 1.5) {
                             var isNext = dx < 0;
                             var selector = isNext
-                                ? 'button[aria-label*="next" i]'
-                                : 'button[aria-label*="prev" i], button[aria-label*="back" i]';
+                                ? 'button[aria-label*="next" i], button[aria-label*="right" i]'
+                                : 'button[aria-label*="prev" i], button[aria-label*="previous" i], button[aria-label*="left" i], button[aria-label*="back" i]';
 
                             var root = activeGallery.shadowRoot || activeGallery;
                             var btn = root.querySelector(selector);
@@ -1188,11 +1189,12 @@ class MainActivity : AppCompatActivity() {
                         });
                         if (!media) return;
 
-                        var permalink = post.getAttribute('permalink');
+                        var linkEl = post.querySelector('a[slot="title"], a[href*="/comments/"]');
+                        var permalink = post.getAttribute('permalink') || (linkEl ? linkEl.getAttribute('href') : '');
                         if (permalink) {
                             e.preventDefault();
                             e.stopPropagation();
-                            window.location.href = permalink;
+                            window.location.href = new URL(permalink, window.location.origin).href;
                         }
                     }, true);
                 }
@@ -1208,6 +1210,18 @@ class MainActivity : AppCompatActivity() {
                         var img = path.find(function(el) {
                             return el.tagName && el.tagName.toLowerCase() === 'img';
                         });
+                        if (!img) {
+                            var mediaWrap = path.find(function(el) {
+                                return el.tagName && (
+                                    el.tagName.toLowerCase() === 'zoomable-img' ||
+                                    el.tagName.toLowerCase() === 'shreddit-media-lightbox-listener' ||
+                                    (el.getAttribute && el.getAttribute('slot') === 'post-media-container')
+                                );
+                            });
+                            if (mediaWrap && mediaWrap.querySelector) {
+                                img = mediaWrap.querySelector('img');
+                            }
+                        }
                         if (!img) return;
 
                         var src = img.currentSrc || img.src || '';
@@ -1315,7 +1329,7 @@ class MainActivity : AppCompatActivity() {
                         timer = setTimeout(function() {
                             timer = null;
                             cleanSafe();
-                        }, 300);
+                        }, 600);
                     });
                     window._redditSafeObserver.observe(document.documentElement, { childList: true, subtree: true });
                 }
