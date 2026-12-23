@@ -1514,15 +1514,15 @@ class MainActivity : AppCompatActivity() {
                                 }
                                 div.flex:not([data-testid="action-row"]) {
                                     order: 3 !important;
-                                    flex-direction: column !important;
-                                    align-items: stretch !important;
+                                    display: block !important;
                                 }
                                 slot[name="title"] {
                                     order: 3 !important;
                                     display: block !important;
                                 }
                                 rpl-action-bar {
-                                    order: 4 !important;
+                                    display: block !important;
+                                    order: 99 !important;
                                     margin-top: 2px !important;
                                 }
                                 slot[name="post-topper"],
@@ -1530,11 +1530,12 @@ class MainActivity : AppCompatActivity() {
                                 slot[name="ssr-post-content-header"],
                                 slot[name="post-stats-entry-point"],
                                 slot[name="post-insights-panel"] {
-                                    order: 5 !important;
+                                    order: 100 !important;
                                 }
                                 [data-testid="action-row"],
                                 .action-row,
                                 [slot="action-bar"] {
+                                    order: 99 !important;
                                     display: flex !important;
                                     flex-direction: row !important;
                                     flex-wrap: nowrap !important;
