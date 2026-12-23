@@ -247,6 +247,14 @@ class MainActivity : AppCompatActivity() {
                 val url = request?.url ?: return false
                 val host = url.host ?: return false
 
+                if (url.path == "/media") {
+                    val rawImg = url.getQueryParameter("url")
+                    if (!rawImg.isNullOrBlank()) {
+                        view?.loadUrl(rawImg)
+                        return true
+                    }
+                }
+
                 if (host.contains("reddit.com") || host.contains("redd.it") || host.contains("redgifs.com")) {
                     return false
                 }
@@ -260,6 +268,13 @@ class MainActivity : AppCompatActivity() {
             }
 
             override fun onPageFinished(view: WebView?, url: String?) {
+                if (url != null && url.contains("reddit.com/media?")) {
+                    val rawImg = Uri.parse(url).getQueryParameter("url")
+                    if (!rawImg.isNullOrBlank()) {
+                        view?.loadUrl(rawImg)
+                        return
+                    }
+                }
                 super.onPageFinished(view, url)
                 swipeRefresh.isRefreshing = false
                 clearDesktopCookies(CookieManager.getInstance())
@@ -876,12 +891,9 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun injectCustomCss(view: WebView?) {
-        val currentUrl = view?.url ?: ""
-        val isProfilePage = currentUrl.contains("/user/") || currentUrl.contains("/u/")
-
-        val gridCss = if (isGridMode && !isProfilePage) {
+        val gridCss = if (isGridMode) {
             """
-            shreddit-feed {
+            html.rw-grid-on shreddit-feed {
                 display: grid !important;
                 grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
                 grid-auto-rows: 4px !important;
@@ -891,17 +903,17 @@ class MainActivity : AppCompatActivity() {
                 margin-top: 0px !important;
                 align-items: start !important;
             }
-            shreddit-feed > *:empty,
-            shreddit-feed > hr,
-            shreddit-feed > shreddit-ad-post,
-            shreddit-feed > shreddit-async-loader {
+            html.rw-grid-on shreddit-feed > *:empty,
+            html.rw-grid-on shreddit-feed > hr,
+            html.rw-grid-on shreddit-feed > shreddit-ad-post,
+            html.rw-grid-on shreddit-feed > shreddit-async-loader {
                 display: none !important;
             }
-            shreddit-feed > faceplate-partial:not(:last-of-type) {
+            html.rw-grid-on shreddit-feed > faceplate-partial:not(:last-of-type) {
                 display: none !important;
             }
-            shreddit-feed > article,
-            shreddit-feed > shreddit-post {
+            html.rw-grid-on shreddit-feed > article,
+            html.rw-grid-on shreddit-feed > shreddit-post {
                 display: flex !important;
                 flex-direction: column !important;
                 min-width: 0 !important;
@@ -916,9 +928,9 @@ class MainActivity : AppCompatActivity() {
                 position: relative !important;
                 contain: layout style !important;
             }
-            shreddit-feed shreddit-post [slot="post-media-container"],
-            shreddit-feed shreddit-post shreddit-blurred-container,
-            shreddit-feed shreddit-post [slot="thumbnail"] {
+            html.rw-grid-on shreddit-feed shreddit-post [slot="post-media-container"],
+            html.rw-grid-on shreddit-feed shreddit-post shreddit-blurred-container,
+            html.rw-grid-on shreddit-feed shreddit-post [slot="thumbnail"] {
                 order: -1 !important;
                 width: 100% !important;
                 max-height: 165px !important;
@@ -926,19 +938,19 @@ class MainActivity : AppCompatActivity() {
                 border-radius: 6px !important;
                 display: block !important;
             }
-            shreddit-feed shreddit-post img,
-            shreddit-feed shreddit-post video {
+            html.rw-grid-on shreddit-feed shreddit-post img,
+            html.rw-grid-on shreddit-feed shreddit-post video {
                 width: 100% !important;
                 max-height: 165px !important;
                 object-fit: cover !important;
                 border-radius: 6px !important;
                 display: block !important;
             }
-            shreddit-feed shreddit-post [slot="title"],
-            shreddit-feed shreddit-post h1,
-            shreddit-feed shreddit-post h2,
-            shreddit-feed shreddit-post h3,
-            shreddit-feed shreddit-post a[slot="title"] {
+            html.rw-grid-on shreddit-feed shreddit-post [slot="title"],
+            html.rw-grid-on shreddit-feed shreddit-post h1,
+            html.rw-grid-on shreddit-feed shreddit-post h2,
+            html.rw-grid-on shreddit-feed shreddit-post h3,
+            html.rw-grid-on shreddit-feed shreddit-post a[slot="title"] {
                 font-size: 11px !important;
                 line-height: 1.25 !important;
                 display: -webkit-box !important;
@@ -948,11 +960,11 @@ class MainActivity : AppCompatActivity() {
                 margin: 4px 0 2px 0 !important;
                 word-break: break-word !important;
             }
-            shreddit-feed shreddit-post [slot="text-body"],
-            shreddit-feed shreddit-post [slot="credit-bar"] shreddit-join-button {
+            html.rw-grid-on shreddit-feed shreddit-post [slot="text-body"],
+            html.rw-grid-on shreddit-feed shreddit-post [slot="credit-bar"] shreddit-join-button {
                 display: none !important;
             }
-            shreddit-feed shreddit-post [slot="credit-bar"] {
+            html.rw-grid-on shreddit-feed shreddit-post [slot="credit-bar"] {
                 transform: scale(0.62) !important;
                 transform-origin: left center !important;
                 width: 161% !important;
@@ -960,13 +972,13 @@ class MainActivity : AppCompatActivity() {
                 margin-bottom: -8px !important;
                 opacity: 0.85 !important;
             }
-            shreddit-feed shreddit-post [slot="credit-bar"] faceplate-timeago {
+            html.rw-grid-on shreddit-feed shreddit-post [slot="credit-bar"] faceplate-timeago {
                 display: inline-block !important;
                 transform: scale(0.85) !important;
                 transform-origin: left center !important;
                 opacity: 0.78 !important;
             }
-            shreddit-feed shreddit-post [slot="credit-bar"] time {
+            html.rw-grid-on shreddit-feed shreddit-post [slot="credit-bar"] time {
                 transform: none !important;
             }
             """
@@ -1024,6 +1036,13 @@ class MainActivity : AppCompatActivity() {
                     if (style && style.textContent !== cssText) {
                         style.textContent = cssText;
                     }
+                }
+
+                function updateGridClass() {
+                    var path = window.location.pathname || '/';
+                    var isProfile = (path.indexOf('/user/') === 0 || path.indexOf('/u/') === 0);
+                    var shouldGrid = ${if (isGridMode) "true" else "false"} && !isProfile;
+                    document.documentElement.classList.toggle('rw-grid-on', shouldGrid);
                 }
 
                 function packCard(card) {
@@ -1243,6 +1262,7 @@ class MainActivity : AppCompatActivity() {
                 }
 
                 function cleanSafe() {
+                    updateGridClass();
                     document.body.style.removeProperty('overflow');
                     document.documentElement.style.removeProperty('overflow');
 
