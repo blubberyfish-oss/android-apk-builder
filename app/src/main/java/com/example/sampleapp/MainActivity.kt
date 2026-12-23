@@ -36,6 +36,7 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var webView: WebView
     private lateinit var swipeRefresh: SwipeRefreshLayout
+    private lateinit var sortBtn: Button
     private lateinit var acctBtn: Button
     private var isGridMode = true
 
@@ -63,6 +64,69 @@ class MainActivity : AppCompatActivity() {
         } else {
             "https://www.reddit.com/r/$subreddit/"
         }
+    }
+
+    private fun sortSuffixToLabel(suffix: String): String {
+        return when {
+            suffix.startsWith("new") -> "New"
+            suffix.startsWith("top/?t=day") -> "Top·D"
+            suffix.startsWith("top/?t=week") -> "Top·W"
+            suffix.startsWith("rising") -> "Rising"
+            suffix.startsWith("hot") -> "Hot"
+            suffix.startsWith("best") -> "Best"
+            else -> ""
+        }
+    }
+
+    private fun getActiveSortLabel(url: String?): String {
+        val currentUrl = url ?: ""
+        val subMatch = Regex("reddit\\.com/r/([^/?#]+)").find(currentUrl)
+        val sub = subMatch?.groupValues?.get(1)
+        val isSub = sub != null && !sub.equals("popular", true) && !sub.equals("all", true)
+
+        return when {
+            currentUrl.contains("/top/") && currentUrl.contains("t=week") -> "Top·W"
+            currentUrl.contains("/top/") -> "Top·D"
+            currentUrl.contains("/new/") || currentUrl.endsWith("/new") -> "New"
+            currentUrl.contains("/rising/") || currentUrl.endsWith("/rising") -> "Rising"
+            currentUrl.contains("/hot/") || currentUrl.endsWith("/hot") -> "Hot"
+            currentUrl.contains("/best/") || currentUrl.endsWith("/best") -> "Best"
+            isSub -> {
+                val saved = prefs.getString("sort_sub_${sub!!.lowercase()}", "") ?: ""
+                sortSuffixToLabel(saved)
+            }
+            else -> ""
+        }
+    }
+
+    private fun updateSortButtonLabel(url: String?) {
+        if (!::sortBtn.isInitialized) return
+        val label = getActiveSortLabel(url)
+        runOnUiThread {
+            sortBtn.text = if (label.isNotEmpty()) "Sort: $label" else "Sort"
+        }
+    }
+
+    private fun maybeRedirectBareSubreddit(view: WebView?, url: String?): Boolean {
+        if (url.isNullOrBlank()) return false
+        val uri = Uri.parse(url)
+        val host = uri.host ?: return false
+        if (!host.contains("reddit.com")) return false
+
+        val path = uri.path ?: ""
+        val bareSubMatch = Regex("^/r/([^/?#]+)/?$").find(path) ?: return false
+        val sub = bareSubMatch.groupValues[1]
+        if (sub.equals("popular", true) || sub.equals("all", true)) return false
+
+        val hasSortQuery = uri.getQueryParameter("t") != null || uri.getQueryParameter("sort") != null
+        if (hasSortQuery) return false
+
+        val savedSort = prefs.getString("sort_sub_${sub.lowercase()}", "") ?: ""
+        if (savedSort.isNotEmpty()) {
+            view?.loadUrl("https://www.reddit.com/r/$sub/$savedSort")
+            return true
+        }
+        return false
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -170,16 +234,27 @@ class MainActivity : AppCompatActivity() {
             showSubsDialog()
         }
 
-        val sortBtn = makeNavButton("Sort") {
+        sortBtn = makeNavButton("Sort") {
             val currentUrl = webView.url ?: ""
             val subMatch = Regex("reddit\\.com/r/([^/?#]+)").find(currentUrl)
             val currentSub = subMatch?.groupValues?.get(1)
             val isSubreddit = currentSub != null && !currentSub.equals("popular", true) && !currentSub.equals("all", true)
+            val activeLabel = getActiveSortLabel(currentUrl)
 
-            val labels = if (isSubreddit) {
+            val rawLabels = if (isSubreddit) {
                 listOf("Hot", "New", "Top (Today)", "Top (Week)", "Rising")
             } else {
                 listOf("Best", "Hot", "New", "Top (Today)", "Popular")
+            }
+
+            val shortKeys = if (isSubreddit) {
+                listOf("Hot", "New", "Top·D", "Top·W", "Rising")
+            } else {
+                listOf("Best", "Hot", "New", "Top·D", "Popular")
+            }
+
+            val labels = rawLabels.mapIndexed { i, text ->
+                if (activeLabel.isNotEmpty() && shortKeys[i] == activeLabel) "$text  • Active" else text
             }
 
             val subSuffixes = listOf(
@@ -211,6 +286,7 @@ class MainActivity : AppCompatActivity() {
                 if (isSubreddit && currentSub != null) {
                     saveSubredditSort(currentSub, subSuffixes[which])
                 }
+                updateSortButtonLabel(urls[which])
                 webView.loadUrl(urls[which])
             }
         }
@@ -273,19 +349,9 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
 
-                // Apply saved sort when navigating to a bare /r/subreddit/ link
                 if (host.contains("reddit.com")) {
-                    val path = url.path ?: ""
-                    val bareSubMatch = Regex("^/r/([^/?#]+)/?$").find(path)
-                    if (bareSubMatch != null && url.query.isNullOrEmpty()) {
-                        val sub = bareSubMatch.groupValues[1]
-                        if (!sub.equals("popular", true) && !sub.equals("all", true)) {
-                            val savedSort = prefs.getString("sort_sub_${sub.lowercase()}", "") ?: ""
-                            if (savedSort.isNotEmpty()) {
-                                view?.loadUrl("https://www.reddit.com/r/$sub/$savedSort")
-                                return true
-                            }
-                        }
+                    if (maybeRedirectBareSubreddit(view, url.toString())) {
+                        return true
                     }
                     return false
                 }
@@ -302,6 +368,14 @@ class MainActivity : AppCompatActivity() {
                 }
             }
 
+            override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
+                super.doUpdateVisitedHistory(view, url, isReload)
+                if (!isReload && maybeRedirectBareSubreddit(view, url)) {
+                    return
+                }
+                updateSortButtonLabel(url)
+            }
+
             override fun onPageFinished(view: WebView?, url: String?) {
                 if (url != null && url.contains("reddit.com/media?")) {
                     val rawImg = Uri.parse(url).getQueryParameter("url")
@@ -315,11 +389,13 @@ class MainActivity : AppCompatActivity() {
                 clearDesktopCookies(CookieManager.getInstance())
                 saveCookiesForAccount(currentAccount)
                 recordHistoryIfPost(url, view?.title)
+                updateSortButtonLabel(url)
                 injectCustomCss(view)
             }
         }
 
         webView.loadUrl("https://www.reddit.com/best/")
+        updateSortButtonLabel("https://www.reddit.com/best/")
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
@@ -1197,6 +1273,53 @@ class MainActivity : AppCompatActivity() {
                     }, { passive: true });
                 }
 
+                function isRealControl(el) {
+                    if (!el || !el.tagName) return false;
+                    var tag = el.tagName.toLowerCase();
+                    var role = el.getAttribute ? (el.getAttribute('role') || '') : '';
+                    if (tag !== 'button' && role !== 'button') return false;
+
+                    var label = ((el.getAttribute && el.getAttribute('aria-label')) || '').toLowerCase();
+                    var text = (el.innerText || '').trim().toLowerCase();
+                    var testid = ((el.getAttribute && el.getAttribute('data-testid')) || '').toLowerCase();
+
+                    if (
+                        label.includes('next') || label.includes('prev') ||
+                        label.includes('right') || label.includes('left') ||
+                        label.includes('upvote') || label.includes('downvote') ||
+                        label.includes('comment') || label.includes('share') ||
+                        label.includes('spoiler') || label.includes('nsfw') ||
+                        text.includes('view spoiler') || text.includes('view nsfw') ||
+                        testid.includes('spoiler') || testid.includes('nsfw')
+                    ) {
+                        return true;
+                    }
+                    return false;
+                }
+
+                function getFullResUrl(img, post) {
+                    var src = img.currentSrc || img.src || '';
+
+                    if (post) {
+                        var contentHref = post.getAttribute('content-href') || '';
+                        if (/\.(jpe?g|png|gif|webp)(\?|$)/i.test(contentHref) || contentHref.includes('i.redd.it')) {
+                            return contentHref;
+                        }
+                    }
+
+                    try {
+                        var u = new URL(src, window.location.href);
+                        if (u.pathname === '/media' && u.searchParams.get('url')) {
+                            return u.searchParams.get('url');
+                        }
+                        if (u.hostname === 'preview.redd.it' && u.pathname.match(/\.(jpe?g|png|gif|webp)$/i)) {
+                            return 'https://i.redd.it' + u.pathname;
+                        }
+                    } catch (err) {}
+
+                    return src;
+                }
+
                 function interceptGridImageClicks() {
                     if (window._gridClickAdded) return;
                     window._gridClickAdded = true;
@@ -1215,12 +1338,7 @@ class MainActivity : AppCompatActivity() {
 
                         saveScrollForFeed();
 
-                        // Let spoiler, NSFW, and gallery buttons pass straight through
-                        var hitControl = path.some(function(el) {
-                            var tag = (el.tagName || '').toLowerCase();
-                            return tag === 'button' || (el.getAttribute && el.getAttribute('role') === 'button');
-                        });
-                        if (hitControl) return;
+                        if (path.some(isRealControl)) return;
 
                         var media = path.find(function(el) {
                             var tag = (el.tagName || '').toLowerCase();
@@ -1250,13 +1368,7 @@ class MainActivity : AppCompatActivity() {
                         if ((window.location.pathname || '').indexOf('/comments/') === -1) return;
 
                         var path = e.composedPath ? e.composedPath() : [];
-
-                        // Never hijack gallery arrows, spoiler buttons, or other controls
-                        var hitControl = path.some(function(el) {
-                            var tag = (el.tagName || '').toLowerCase();
-                            return tag === 'button' || (el.getAttribute && el.getAttribute('role') === 'button');
-                        });
-                        if (hitControl) return;
+                        if (path.some(isRealControl)) return;
 
                         var img = path.find(function(el) {
                             return el.tagName && el.tagName.toLowerCase() === 'img';
@@ -1268,8 +1380,9 @@ class MainActivity : AppCompatActivity() {
                                     tag === 'shreddit-media-lightbox-listener' ||
                                     (el.getAttribute && el.getAttribute('slot') === 'post-media-container');
                             });
-                            if (mediaWrap && mediaWrap.querySelector) {
-                                img = mediaWrap.querySelector('img');
+                            if (mediaWrap) {
+                                var root = mediaWrap.shadowRoot || mediaWrap;
+                                img = root.querySelector ? root.querySelector('img') : null;
                             }
                         }
                         if (!img) return;
@@ -1281,16 +1394,16 @@ class MainActivity : AppCompatActivity() {
                         var rect = img.getBoundingClientRect();
                         if (rect.width < 100 || rect.height < 100) return;
 
-                        try {
-                            var u = new URL(src, window.location.href);
-                            if (u.pathname === '/media' && u.searchParams.get('url')) {
-                                src = u.searchParams.get('url');
-                            }
-                        } catch (err) {}
+                        var post = path.find(function(el) {
+                            return el.tagName && el.tagName.toLowerCase() === 'shreddit-post';
+                        }) || document.querySelector('shreddit-post');
+
+                        var fullRes = getFullResUrl(img, post);
+                        if (!fullRes) return;
 
                         e.preventDefault();
                         e.stopPropagation();
-                        window.location.href = src;
+                        window.location.href = fullRes;
                     }, true);
                 }
 
