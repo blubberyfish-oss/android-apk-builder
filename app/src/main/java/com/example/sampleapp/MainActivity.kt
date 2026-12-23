@@ -115,18 +115,40 @@ class MainActivity : AppCompatActivity() {
         }
 
         val sortBtn = makeNavButton("Sort") {
-            val labels = arrayOf("Best", "Hot", "New", "Top (Today)", "Popular")
-            val urls = arrayOf(
-                "https://www.reddit.com/best/",
-                "https://www.reddit.com/hot/",
-                "https://www.reddit.com/new/",
-                "https://www.reddit.com/top/?t=day",
-                "https://www.reddit.com/r/popular/"
-            )
+            val currentUrl = webView.url ?: ""
+            val subMatch = Regex("reddit\\.com/r/([^/?#]+)").find(currentUrl)
+            val currentSub = subMatch?.groupValues?.get(1)
+            val isSubreddit = currentSub != null && !currentSub.equals("popular", true) && !currentSub.equals("all", true)
+
+            val labels = if (isSubreddit) {
+                arrayOf("Hot", "New", "Top (Today)", "Top (Week)", "Rising")
+            } else {
+                arrayOf("Best", "Hot", "New", "Top (Today)", "Popular")
+            }
+
+            val urls = if (isSubreddit) {
+                arrayOf(
+                    "https://www.reddit.com/r/$currentSub/hot/",
+                    "https://www.reddit.com/r/$currentSub/new/",
+                    "https://www.reddit.com/r/$currentSub/top/?t=day",
+                    "https://www.reddit.com/r/$currentSub/top/?t=week",
+                    "https://www.reddit.com/r/$currentSub/rising/"
+                )
+            } else {
+                arrayOf(
+                    "https://www.reddit.com/best/",
+                    "https://www.reddit.com/hot/",
+                    "https://www.reddit.com/new/",
+                    "https://www.reddit.com/top/?t=day",
+                    "https://www.reddit.com/r/popular/"
+                )
+            }
+
             AlertDialog.Builder(this)
-                .setTitle("Sort / Feed")
+                .setTitle(if (isSubreddit) "Sort r/$currentSub" else "Sort / Feed")
                 .setItems(labels) { _, which ->
                     clearStuckOverlays(webView)
+                    clearDesktopCookies(CookieManager.getInstance())
                     webView.loadUrl(urls[which])
                 }
                 .show()
@@ -330,7 +352,6 @@ class MainActivity : AppCompatActivity() {
                         set.add(arr.getString(i))
                     }
                     prefs.edit().putStringSet("synced_subs_acct_$currentAccount", set).apply()
-                    // Clear any desktop cookies triggered by the /subreddits/mine/ fetch
                     clearDesktopCookies(CookieManager.getInstance())
                     Toast.makeText(this, "Synced ${set.size} subreddits!", Toast.LENGTH_SHORT).show()
                     showSubsDialog()
