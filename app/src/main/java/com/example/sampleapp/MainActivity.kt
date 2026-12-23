@@ -103,7 +103,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         fun makeNavButton(label: String, onClick: () -> Unit): Button {
-            val shape = GradientDrawable().apply {
+            val bgShape = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
                 cornerRadius = 999f
                 setColor(Color.TRANSPARENT)
@@ -115,7 +115,7 @@ class MainActivity : AppCompatActivity() {
             }
             val ripple = RippleDrawable(
                 ColorStateList.valueOf(Color.parseColor("#33FFFFFF")),
-                shape,
+                bgShape,
                 mask
             )
             return Button(this).apply {
