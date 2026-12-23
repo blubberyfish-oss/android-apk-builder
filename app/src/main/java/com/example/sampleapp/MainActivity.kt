@@ -831,6 +831,23 @@ class MainActivity : AppCompatActivity() {
     private fun injectCustomCss(view: WebView?) {
         val gridCss = if (isGridMode) {
             """
+            shreddit-feed > article,
+                shreddit-feed > shreddit-post {
+                display: flex !important;
+                flex-direction: column !important;
+                min-width: 0 !important;
+                width: 100% !important;
+                box-sizing: border-box !important;
+                border-radius: 8px !important;
+                border: 1px solid #243036 !important;
+                margin: 0 0 3px 0 !important;
+                padding: 4px !important;
+                background: #131b1e !important;
+                overflow: hidden !important;
+                position: relative !important;
+                contain: layout style !important;
+            }
+            
             shreddit-feed {
                 display: grid !important;
                 grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
@@ -849,21 +866,7 @@ class MainActivity : AppCompatActivity() {
             shreddit-feed > faceplate-partial:not(:last-of-type) {
                 display: none !important;
             }
-            shreddit-feed > article,
-            shreddit-feed > shreddit-post {
-                display: flex !important;
-                flex-direction: column !important;
-                min-width: 0 !important;
-                width: 100% !important;
-                box-sizing: border-box !important;
-                border-radius: 8px !important;
-                border: 1px solid #243036 !important;
-                margin: 0 0 3px 0 !important;
-                padding: 4px !important;
-                background: #131b1e !important;
-                overflow: hidden !important;
-                position: relative !important;
-            }
+
             shreddit-feed shreddit-post [slot="post-media-container"],
             shreddit-feed shreddit-post shreddit-blurred-container,
             shreddit-feed shreddit-post [slot="thumbnail"] {
@@ -973,21 +976,27 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
 
+                function packCard(card) {
+                    if (!card) return;
+                    var rowHeight = 4;
+                    var h = card.getBoundingClientRect().height;
+                    if (h > 0) {
+                        var span = Math.ceil((h + 3) / rowHeight);
+                        var next = 'span ' + span;
+                        if (card.style.gridRowEnd !== next) {
+                            card.style.gridRowEnd = next;
+                        }
+                    }
+                }
+                
                 function packMasonryGrid() {
                     if (!${if (isGridMode) "true" else "false"}) return;
-                    var feed = document.querySelector('shreddit-feed');
-                    if (!feed) return;
-                    var rowHeight = 4;
-                    var cards = feed.querySelectorAll(':scope > article, :scope > shreddit-post');
-                    cards.forEach(function(card) {
-                        var h = card.getBoundingClientRect().height;
-                        if (h > 0) {
-                            var span = Math.ceil((h + 3) / rowHeight);
-                            var next = 'span ' + span;
-                            if (card.style.gridRowEnd !== next) {
-                                card.style.gridRowEnd = next;
-                            }
-                        }
+                    if (window._packRaf) return;
+                    window._packRaf = requestAnimationFrame(function() {
+                        window._packRaf = null;
+                        var feed = document.querySelector('shreddit-feed');
+                        if (!feed) return;
+                        feed.querySelectorAll(':scope > article, :scope > shreddit-post').forEach(packCard);
                     });
                 }
 
@@ -1184,7 +1193,10 @@ class MainActivity : AppCompatActivity() {
                     window._imgPackAdded = true;
                     document.addEventListener('load', function(e) {
                         if (e.target && e.target.tagName === 'IMG') {
-                            packMasonryGrid();
+                            var card = e.target.closest('shreddit-post, article');
+                            if (card) {
+                                requestAnimationFrame(function() { packCard(card); });
+                            }
                         }
                     }, true);
                 }
