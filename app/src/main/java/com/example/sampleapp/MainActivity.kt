@@ -52,6 +52,19 @@ class MainActivity : AppCompatActivity() {
         "redesign_optout"
     )
 
+    private fun saveSubredditSort(subreddit: String, sortSuffix: String) {
+        prefs.edit().putString("sort_sub_${subreddit.lowercase()}", sortSuffix).apply()
+    }
+
+    private fun getSubredditSortUrl(subreddit: String): String {
+        val saved = prefs.getString("sort_sub_${subreddit.lowercase()}", "") ?: ""
+        return if (saved.isNotEmpty()) {
+            "https://www.reddit.com/r/$subreddit/$saved"
+        } else {
+            "https://www.reddit.com/r/$subreddit/"
+        }
+    }
+
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -169,14 +182,16 @@ class MainActivity : AppCompatActivity() {
                 listOf("Best", "Hot", "New", "Top (Today)", "Popular")
             }
 
+            val subSuffixes = listOf(
+                "hot/",
+                "new/",
+                "top/?t=day",
+                "top/?t=week",
+                "rising/"
+            )
+
             val urls = if (isSubreddit) {
-                listOf(
-                    "https://www.reddit.com/r/$currentSub/hot/",
-                    "https://www.reddit.com/r/$currentSub/new/",
-                    "https://www.reddit.com/r/$currentSub/top/?t=day",
-                    "https://www.reddit.com/r/$currentSub/top/?t=week",
-                    "https://www.reddit.com/r/$currentSub/rising/"
-                )
+                subSuffixes.map { "https://www.reddit.com/r/$currentSub/$it" }
             } else {
                 listOf(
                     "https://www.reddit.com/best/",
@@ -193,6 +208,9 @@ class MainActivity : AppCompatActivity() {
             ) { which ->
                 clearStuckOverlays(webView)
                 clearDesktopCookies(CookieManager.getInstance())
+                if (isSubreddit && currentSub != null) {
+                    saveSubredditSort(currentSub, subSuffixes[which])
+                }
                 webView.loadUrl(urls[which])
             }
         }
@@ -255,7 +273,24 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
 
-                if (host.contains("reddit.com") || host.contains("redd.it") || host.contains("redgifs.com")) {
+                // Apply saved sort when navigating to a bare /r/subreddit/ link
+                if (host.contains("reddit.com")) {
+                    val path = url.path ?: ""
+                    val bareSubMatch = Regex("^/r/([^/?#]+)/?$").find(path)
+                    if (bareSubMatch != null && url.query.isNullOrEmpty()) {
+                        val sub = bareSubMatch.groupValues[1]
+                        if (!sub.equals("popular", true) && !sub.equals("all", true)) {
+                            val savedSort = prefs.getString("sort_sub_${sub.lowercase()}", "") ?: ""
+                            if (savedSort.isNotEmpty()) {
+                                view?.loadUrl("https://www.reddit.com/r/$sub/$savedSort")
+                                return true
+                            }
+                        }
+                    }
+                    return false
+                }
+
+                if (host.contains("redd.it") || host.contains("redgifs.com")) {
                     return false
                 }
 
@@ -627,7 +662,7 @@ class MainActivity : AppCompatActivity() {
                 else -> {
                     val sub = menuItems[which].removePrefix("r/")
                     clearDesktopCookies(CookieManager.getInstance())
-                    webView.loadUrl("https://www.reddit.com/r/$sub/")
+                    webView.loadUrl(getSubredditSortUrl(sub))
                 }
             }
         }
@@ -707,7 +742,7 @@ class MainActivity : AppCompatActivity() {
             val sub = raw.removePrefix("r/").removePrefix("/")
             if (sub.isNotEmpty()) {
                 clearDesktopCookies(CookieManager.getInstance())
-                webView.loadUrl("https://www.reddit.com/r/$sub/")
+                webView.loadUrl(getSubredditSortUrl(sub))
             }
         }
     }
@@ -1176,7 +1211,9 @@ class MainActivity : AppCompatActivity() {
                         var post = path.find(function(el) {
                             return el.tagName && el.tagName.toLowerCase() === 'shreddit-post';
                         });
-                        if (post) saveScrollForFeed();
+                        if (!post) return;
+
+                        saveScrollForFeed();
 
                         // Let spoiler, NSFW, and gallery buttons pass straight through
                         var hitControl = path.some(function(el) {
@@ -1184,6 +1221,24 @@ class MainActivity : AppCompatActivity() {
                             return tag === 'button' || (el.getAttribute && el.getAttribute('role') === 'button');
                         });
                         if (hitControl) return;
+
+                        var media = path.find(function(el) {
+                            var tag = (el.tagName || '').toLowerCase();
+                            return tag === 'img' || tag === 'zoomable-img' || tag === 'shreddit-media-lightbox-listener' ||
+                                (el.getAttribute && (
+                                    el.getAttribute('slot') === 'post-media-container' ||
+                                    el.getAttribute('slot') === 'thumbnail'
+                                ));
+                        });
+                        if (!media) return;
+
+                        var linkEl = post.querySelector('a[slot="title"], a[href*="/comments/"]');
+                        var permalink = post.getAttribute('permalink') || (linkEl ? linkEl.getAttribute('href') : '');
+                        if (permalink) {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            window.location.href = new URL(permalink, window.location.origin).href;
+                        }
                     }, true);
                 }
 
@@ -1206,6 +1261,17 @@ class MainActivity : AppCompatActivity() {
                         var img = path.find(function(el) {
                             return el.tagName && el.tagName.toLowerCase() === 'img';
                         });
+                        if (!img) {
+                            var mediaWrap = path.find(function(el) {
+                                var tag = (el.tagName || '').toLowerCase();
+                                return tag === 'zoomable-img' ||
+                                    tag === 'shreddit-media-lightbox-listener' ||
+                                    (el.getAttribute && el.getAttribute('slot') === 'post-media-container');
+                            });
+                            if (mediaWrap && mediaWrap.querySelector) {
+                                img = mediaWrap.querySelector('img');
+                            }
+                        }
                         if (!img) return;
 
                         var src = img.currentSrc || img.src || '';
