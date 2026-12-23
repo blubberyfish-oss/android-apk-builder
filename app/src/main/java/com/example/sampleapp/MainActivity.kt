@@ -129,6 +129,39 @@ class MainActivity : AppCompatActivity() {
         return false
     }
 
+    private fun normalizeUrlForHistory(url: String?): String {
+        if (url.isNullOrBlank()) return ""
+        return url.substringBefore("#").substringBefore("?").trimEnd('/')
+    }
+
+    private fun goBackCleanly() {
+        clearStuckOverlays(webView)
+        val list = webView.copyBackForwardList()
+        val currentIdx = list.currentIndex
+        if (currentIdx <= 0) {
+            finish()
+            return
+        }
+        val currentNorm = normalizeUrlForHistory(list.getItemAtIndex(currentIdx)?.url)
+        var targetIdx = currentIdx - 1
+
+        // Skip duplicate entries of the exact same page (e.g., SPA hash/query updates)
+        while (targetIdx >= 0) {
+            val candidateUrl = list.getItemAtIndex(targetIdx)?.url
+            val candidateNorm = normalizeUrlForHistory(candidateUrl)
+            if (candidateNorm.isNotEmpty() && candidateNorm != currentNorm) {
+                break
+            }
+            targetIdx--
+        }
+
+        if (targetIdx >= 0) {
+            webView.goBackOrForward(targetIdx - currentIdx)
+        } else {
+            finish()
+        }
+    }
+
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -221,8 +254,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         val backBtn = makeNavButton("Back") {
-            clearStuckOverlays(webView)
-            if (webView.canGoBack()) webView.goBack()
+            goBackCleanly()
         }
         backBtn.setOnLongClickListener {
             clearStuckOverlays(webView)
@@ -370,8 +402,10 @@ class MainActivity : AppCompatActivity() {
 
             override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
                 super.doUpdateVisitedHistory(view, url, isReload)
-                if (!isReload && maybeRedirectBareSubreddit(view, url)) {
-                    return
+                if (!isReload && !url.isNullOrBlank() && url != view?.url) {
+                    if (maybeRedirectBareSubreddit(view, url)) {
+                        return
+                    }
                 }
                 updateSortButtonLabel(url)
             }
@@ -399,12 +433,7 @@ class MainActivity : AppCompatActivity() {
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
-                clearStuckOverlays(webView)
-                if (webView.canGoBack()) {
-                    webView.goBack()
-                } else {
-                    finish()
-                }
+                goBackCleanly()
             }
         })
     }
@@ -1326,35 +1355,37 @@ class MainActivity : AppCompatActivity() {
 
                     document.addEventListener('click', function(e) {
                         var path = e.composedPath ? e.composedPath() : [];
-                        var inFeed = path.some(function(el) {
-                            return el.tagName && el.tagName.toLowerCase() === 'shreddit-feed';
-                        });
-                        if (!inFeed) return;
-
                         var post = path.find(function(el) {
                             return el.tagName && el.tagName.toLowerCase() === 'shreddit-post';
                         });
                         if (!post) return;
 
+                        var inFeed = !!post.closest('shreddit-feed');
+                        if (!inFeed) return;
+
                         saveScrollForFeed();
 
                         if (path.some(isRealControl)) return;
 
-                        var media = path.find(function(el) {
+                        var hitMedia = path.some(function(el) {
                             var tag = (el.tagName || '').toLowerCase();
-                            return tag === 'img' || tag === 'zoomable-img' || tag === 'shreddit-media-lightbox-listener' ||
-                                (el.getAttribute && (
-                                    el.getAttribute('slot') === 'post-media-container' ||
-                                    el.getAttribute('slot') === 'thumbnail'
-                                ));
+                            if (tag === 'img' || tag === 'zoomable-img' || tag === 'shreddit-media-lightbox-listener' || tag === 'gallery-carousel' || tag === 'shreddit-gallery') {
+                                return true;
+                            }
+                            if (el.getAttribute) {
+                                var slot = el.getAttribute('slot');
+                                if (slot === 'post-media-container' || slot === 'thumbnail') return true;
+                            }
+                            return false;
                         });
-                        if (!media) return;
+                        if (!hitMedia) return;
 
                         var linkEl = post.querySelector('a[slot="title"], a[href*="/comments/"]');
                         var permalink = post.getAttribute('permalink') || (linkEl ? linkEl.getAttribute('href') : '');
                         if (permalink) {
                             e.preventDefault();
                             e.stopPropagation();
+                            e.stopImmediatePropagation();
                             window.location.href = new URL(permalink, window.location.origin).href;
                         }
                     }, true);
@@ -1370,9 +1401,11 @@ class MainActivity : AppCompatActivity() {
                         var path = e.composedPath ? e.composedPath() : [];
                         if (path.some(isRealControl)) return;
 
+                        var post = document.querySelector('shreddit-post');
                         var img = path.find(function(el) {
                             return el.tagName && el.tagName.toLowerCase() === 'img';
                         });
+
                         if (!img) {
                             var mediaWrap = path.find(function(el) {
                                 var tag = (el.tagName || '').toLowerCase();
@@ -1389,20 +1422,17 @@ class MainActivity : AppCompatActivity() {
 
                         var src = img.currentSrc || img.src || '';
                         if (!src || src.indexOf('http') !== 0) return;
-
                         if (src.indexOf('avatar') !== -1 || src.indexOf('communityIcon') !== -1 || src.indexOf('emoji') !== -1) return;
+
                         var rect = img.getBoundingClientRect();
                         if (rect.width < 100 || rect.height < 100) return;
-
-                        var post = path.find(function(el) {
-                            return el.tagName && el.tagName.toLowerCase() === 'shreddit-post';
-                        }) || document.querySelector('shreddit-post');
 
                         var fullRes = getFullResUrl(img, post);
                         if (!fullRes) return;
 
                         e.preventDefault();
                         e.stopPropagation();
+                        e.stopImmediatePropagation();
                         window.location.href = fullRes;
                     }, true);
                 }
@@ -1472,7 +1502,7 @@ class MainActivity : AppCompatActivity() {
                     packMasonryGrid();
                 }
 
-                applyStyle();
+                try { applyStyle(); } catch (e) {}
                 if (!window._imgPackAdded) {
                     window._imgPackAdded = true;
                     document.addEventListener('load', function(e) {
@@ -1484,11 +1514,11 @@ class MainActivity : AppCompatActivity() {
                         }
                     }, true);
                 }
-                enableGallerySwipe();
-                interceptGridImageClicks();
-                interceptPostImageZoom();
-                restoreScrollIfNeeded();
-                cleanSafe();
+                try { enableGallerySwipe(); } catch (e) {}
+                try { interceptGridImageClicks(); } catch (e) {}
+                try { interceptPostImageZoom(); } catch (e) {}
+                try { restoreScrollIfNeeded(); } catch (e) {}
+                try { cleanSafe(); } catch (e) {}
 
                 if (!window._redditSafeObserver) {
                     var timer = null;
@@ -1496,7 +1526,7 @@ class MainActivity : AppCompatActivity() {
                         if (timer) return;
                         timer = setTimeout(function() {
                             timer = null;
-                            cleanSafe();
+                            try { cleanSafe(); } catch (e) {}
                         }, 600);
                     });
                     window._redditSafeObserver.observe(document.documentElement, { childList: true, subtree: true });
