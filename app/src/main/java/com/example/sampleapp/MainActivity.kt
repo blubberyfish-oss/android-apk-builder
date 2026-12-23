@@ -764,9 +764,17 @@ class MainActivity : AppCompatActivity() {
     private fun clearStuckOverlays(view: WebView?) {
         val js = """
             (function() {
-                document.body.style.removeProperty('overflow');
-                document.body.style.removeProperty('position');
-                document.documentElement.style.removeProperty('overflow');
+                [document.documentElement, document.body, document.querySelector('shreddit-app')].forEach(function(node) {
+                    if (!node || !node.style) return;
+                    node.style.removeProperty('overflow');
+                    node.style.removeProperty('overflow-y');
+                    node.style.removeProperty('position');
+                    node.style.removeProperty('top');
+                    node.style.removeProperty('touch-action');
+                    node.style.setProperty('pointer-events', 'auto', 'important');
+                    node.removeAttribute('inert');
+                    node.removeAttribute('aria-hidden');
+                });
 
                 function nukeInRoot(root) {
                     if (!root || !root.querySelectorAll) return;
@@ -784,6 +792,7 @@ class MainActivity : AppCompatActivity() {
                         'shreddit-async-loader[bundlename*="xpromo"], auth-flow-modal, ' +
                         '[data-testid*="overlay"], [data-testid*="backdrop"], [data-testid*="modal"]'
                     ).forEach(function(el) {
+                        if (el.querySelector && el.querySelector('shreddit-post, shreddit-feed, shreddit-comment-tree, main')) return;
                         el.style.setProperty('display', 'none', 'important');
                         el.style.setProperty('pointer-events', 'none', 'important');
                     });
@@ -791,13 +800,17 @@ class MainActivity : AppCompatActivity() {
                     var vh = window.innerHeight || 800;
                     root.querySelectorAll('*').forEach(function(el) {
                         var tag = (el.tagName || '').toLowerCase();
-                        if (tag === 'html' || tag === 'body' || tag === 'shreddit-app' || tag === 'shreddit-feed') return;
+                        if (tag === 'html' || tag === 'body' || tag === 'main' ||
+                            tag === 'shreddit-app' || tag === 'shreddit-feed' ||
+                            tag === 'shreddit-post' || tag === 'shreddit-comment-tree') return;
+
+                        if (el.querySelector && el.querySelector('shreddit-post, shreddit-feed, shreddit-comment-tree, main')) return;
+
                         var cs = window.getComputedStyle(el);
                         if (!cs) return;
-                        if (cs.position === 'fixed' || cs.position === 'sticky') {
+                        if (cs.position === 'fixed') {
                             var r = el.getBoundingClientRect();
                             var z = parseInt(cs.zIndex, 10) || 0;
-                            // Targets tall/wide fixed bottom overlays/backdrops
                             if (r.bottom >= vh - 20 && r.height >= vh * 0.25 && r.width >= window.innerWidth * 0.7 && z >= 1) {
                                 el.style.setProperty('display', 'none', 'important');
                                 el.style.setProperty('pointer-events', 'none', 'important');
@@ -821,12 +834,13 @@ class MainActivity : AppCompatActivity() {
             shreddit-feed {
                 display: grid !important;
                 grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
-                grid-auto-rows: 10px !important;
-                column-gap: 6px !important;
+                grid-auto-rows: 4px !important;
+                column-gap: 4px !important;
                 row-gap: 0px !important;
-                padding: 4px !important;
+                padding: 3px !important;
                 align-items: start !important;
             }
+            shreddit-feed > *:empty,
             shreddit-feed > hr,
             shreddit-feed > shreddit-ad-post,
             shreddit-feed > shreddit-async-loader {
@@ -844,7 +858,7 @@ class MainActivity : AppCompatActivity() {
                 box-sizing: border-box !important;
                 border-radius: 8px !important;
                 border: 1px solid #243036 !important;
-                margin: 0 0 6px 0 !important;
+                margin: 0 0 3px 0 !important;
                 padding: 4px !important;
                 background: #131b1e !important;
                 overflow: hidden !important;
@@ -887,18 +901,19 @@ class MainActivity : AppCompatActivity() {
                 display: none !important;
             }
             shreddit-feed shreddit-post [slot="credit-bar"] {
-                transform: scale(0.75) !important;
+                transform: scale(0.62) !important;
                 transform-origin: left center !important;
-                width: 133% !important;
-                margin-bottom: -4px !important;
+                width: 161% !important;
+                margin-top: -2px !important;
+                margin-bottom: -8px !important;
                 opacity: 0.85 !important;
             }
             shreddit-feed shreddit-post [slot="credit-bar"] faceplate-timeago,
             shreddit-feed shreddit-post [slot="credit-bar"] time {
                 display: inline-block !important;
-                transform: scale(0.67) !important;
+                transform: scale(1.18) !important;
                 transform-origin: left center !important;
-                opacity: 0.75 !important;
+                opacity: 0.85 !important;
             }
             """
         } else {
@@ -906,6 +921,15 @@ class MainActivity : AppCompatActivity() {
         }
 
         val css = """
+            shreddit-app,
+            #subgrid-container,
+            main#main-content,
+            [data-testid="main-content"] {
+                padding-top: 0px !important;
+                margin-top: 0px !important;
+                --shreddit-header-height: 0px !important;
+                --shreddit-header-large-height: 0px !important;
+            }
             shreddit-app-header,
             reddit-header-large,
             reddit-header-small,
@@ -953,12 +977,12 @@ class MainActivity : AppCompatActivity() {
                     if (!${if (isGridMode) "true" else "false"}) return;
                     var feed = document.querySelector('shreddit-feed');
                     if (!feed) return;
-                    var rowHeight = 10;
+                    var rowHeight = 4;
                     var cards = feed.querySelectorAll(':scope > article, :scope > shreddit-post');
                     cards.forEach(function(card) {
                         var h = card.getBoundingClientRect().height;
                         if (h > 0) {
-                            var span = Math.ceil((h + 6) / rowHeight);
+                            var span = Math.ceil((h + 3) / rowHeight);
                             var next = 'span ' + span;
                             if (card.style.gridRowEnd !== next) {
                                 card.style.gridRowEnd = next;
@@ -1156,6 +1180,14 @@ class MainActivity : AppCompatActivity() {
                 }
 
                 applyStyle();
+                if (!window._imgPackAdded) {
+                    window._imgPackAdded = true;
+                    document.addEventListener('load', function(e) {
+                        if (e.target && e.target.tagName === 'IMG') {
+                            packMasonryGrid();
+                        }
+                    }, true);
+                }
                 enableGallerySwipe();
                 interceptGridImageClicks();
                 restoreScrollIfNeeded();
