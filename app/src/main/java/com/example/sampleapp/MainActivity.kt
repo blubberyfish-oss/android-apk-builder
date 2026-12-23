@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.res.ColorStateList
 import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
 import android.net.Uri
@@ -21,6 +22,8 @@ import android.webkit.WebViewClient
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AlertDialog
@@ -161,13 +164,13 @@ class MainActivity : AppCompatActivity() {
             val isSubreddit = currentSub != null && !currentSub.equals("popular", true) && !currentSub.equals("all", true)
 
             val labels = if (isSubreddit) {
-                arrayOf("Hot", "New", "Top (Today)", "Top (Week)", "Rising")
+                listOf("Hot", "New", "Top (Today)", "Top (Week)", "Rising")
             } else {
-                arrayOf("Best", "Hot", "New", "Top (Today)", "Popular")
+                listOf("Best", "Hot", "New", "Top (Today)", "Popular")
             }
 
             val urls = if (isSubreddit) {
-                arrayOf(
+                listOf(
                     "https://www.reddit.com/r/$currentSub/hot/",
                     "https://www.reddit.com/r/$currentSub/new/",
                     "https://www.reddit.com/r/$currentSub/top/?t=day",
@@ -175,7 +178,7 @@ class MainActivity : AppCompatActivity() {
                     "https://www.reddit.com/r/$currentSub/rising/"
                 )
             } else {
-                arrayOf(
+                listOf(
                     "https://www.reddit.com/best/",
                     "https://www.reddit.com/hot/",
                     "https://www.reddit.com/new/",
@@ -184,14 +187,14 @@ class MainActivity : AppCompatActivity() {
                 )
             }
 
-            AlertDialog.Builder(this)
-                .setTitle(if (isSubreddit) "Sort r/$currentSub" else "Sort / Feed")
-                .setItems(labels) { _, which ->
-                    clearStuckOverlays(webView)
-                    clearDesktopCookies(CookieManager.getInstance())
-                    webView.loadUrl(urls[which])
-                }
-                .show()
+            showStyledMenu(
+                if (isSubreddit) "Sort r/$currentSub" else "Sort / Feed",
+                labels
+            ) { which ->
+                clearStuckOverlays(webView)
+                clearDesktopCookies(CookieManager.getInstance())
+                webView.loadUrl(urls[which])
+            }
         }
 
         val searchBtn = makeNavButton("Search") {
@@ -277,6 +280,224 @@ class MainActivity : AppCompatActivity() {
         })
     }
 
+    private fun makePillRipple(fillHex: String, cornerRadiusPx: Float = 28f): RippleDrawable {
+        val bg = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = cornerRadiusPx
+            setColor(Color.parseColor(fillHex))
+        }
+        val mask = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = cornerRadiusPx
+            setColor(Color.WHITE)
+        }
+        return RippleDrawable(
+            ColorStateList.valueOf(Color.parseColor("#33FFFFFF")),
+            bg,
+            mask
+        )
+    }
+
+    private fun showStyledMenu(
+        title: String,
+        items: List<String>,
+        footerText: String? = null,
+        onFooterClick: (() -> Unit)? = null,
+        onSelect: (Int) -> Unit
+    ) {
+        val containerBg = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = 48f
+            setColor(Color.parseColor("#131D22"))
+            setStroke(2, Color.parseColor("#24363E"))
+        }
+
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = containerBg
+            setPadding(24, 30, 24, 24)
+        }
+
+        val titleView = TextView(this).apply {
+            text = title
+            textSize = 16f
+            setTextColor(Color.parseColor("#F0F6F8"))
+            setPadding(16, 4, 16, 18)
+            paint.isFakeBoldText = true
+        }
+        container.addView(titleView)
+
+        val scroll = ScrollView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                0,
+                1f
+            )
+        }
+        val listLayout = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+
+        val dialog = AlertDialog.Builder(this)
+            .setView(container)
+            .create()
+
+        items.forEachIndexed { index, label ->
+            val row = TextView(this).apply {
+                text = label
+                textSize = 14f
+                setTextColor(Color.parseColor("#E3ECEF"))
+                background = makePillRipple("#1A272D", 28f)
+                setPadding(28, 26, 28, 26)
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply {
+                    setMargins(0, 6, 0, 6)
+                }
+                setOnClickListener {
+                    dialog.dismiss()
+                    onSelect(index)
+                }
+            }
+            listLayout.addView(row)
+        }
+
+        scroll.addView(listLayout)
+        container.addView(scroll)
+
+        if (!footerText.isNullOrEmpty() && onFooterClick != null) {
+            val footerBtn = TextView(this).apply {
+                text = footerText
+                textSize = 13f
+                gravity = Gravity.CENTER
+                setTextColor(Color.parseColor("#F28B82"))
+                background = makePillRipple("#231A1D", 28f)
+                setPadding(24, 22, 24, 22)
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply {
+                    setMargins(0, 14, 0, 0)
+                }
+                setOnClickListener {
+                    dialog.dismiss()
+                    onFooterClick()
+                }
+            }
+            container.addView(footerBtn)
+        }
+
+        dialog.window?.apply {
+            setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+            setGravity(Gravity.BOTTOM)
+        }
+        dialog.show()
+    }
+
+    private fun showStyledInputDialog(
+        title: String,
+        hint: String,
+        confirmLabel: String,
+        onConfirm: (String) -> Unit
+    ) {
+        val containerBg = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = 48f
+            setColor(Color.parseColor("#131D22"))
+            setStroke(2, Color.parseColor("#24363E"))
+        }
+
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = containerBg
+            setPadding(28, 30, 28, 24)
+        }
+
+        val titleView = TextView(this).apply {
+            text = title
+            textSize = 16f
+            setTextColor(Color.parseColor("#F0F6F8"))
+            setPadding(8, 4, 8, 18)
+            paint.isFakeBoldText = true
+        }
+        container.addView(titleView)
+
+        val inputBg = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = 24f
+            setColor(Color.parseColor("#1A272D"))
+            setStroke(2, Color.parseColor("#2E434D"))
+        }
+
+        val input = EditText(this).apply {
+            this.hint = hint
+            setHintTextColor(Color.parseColor("#7D949E"))
+            setTextColor(Color.parseColor("#F0F6F8"))
+            textSize = 14f
+            setSingleLine(true)
+            background = inputBg
+            setPadding(28, 24, 28, 24)
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply {
+                setMargins(0, 0, 0, 20)
+            }
+        }
+        container.addView(input)
+
+        val btnRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.END
+        }
+
+        val dialog = AlertDialog.Builder(this)
+            .setView(container)
+            .create()
+
+        val cancelBtn = TextView(this).apply {
+            text = "Cancel"
+            textSize = 13f
+            setTextColor(Color.parseColor("#A5B8C0"))
+            background = makePillRipple("#1A272D", 24f)
+            setPadding(32, 20, 32, 20)
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply {
+                setMargins(0, 0, 12, 0)
+            }
+            setOnClickListener { dialog.dismiss() }
+        }
+
+        val confirmBtn = TextView(this).apply {
+            text = confirmLabel
+            textSize = 13f
+            paint.isFakeBoldText = true
+            setTextColor(Color.parseColor("#0B1416"))
+            background = makePillRipple("#D7E8EE", 24f)
+            setPadding(36, 20, 36, 20)
+            setOnClickListener {
+                val text = input.text.toString().trim()
+                dialog.dismiss()
+                if (text.isNotEmpty()) {
+                    onConfirm(text)
+                }
+            }
+        }
+
+        btnRow.addView(cancelBtn)
+        btnRow.addView(confirmBtn)
+        container.addView(btnRow)
+
+        dialog.window?.apply {
+            setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+            setGravity(Gravity.CENTER)
+        }
+        dialog.show()
+    }
+
     private fun recordHistoryIfPost(url: String?, rawTitle: String?) {
         if (url.isNullOrBlank() || !url.contains("/comments/")) return
         val cleanUrl = url.substringBefore("#")
@@ -318,27 +539,27 @@ class MainActivity : AppCompatActivity() {
             return
         }
 
-        val labels = Array(arr.length()) { i ->
+        val labels = List(arr.length()) { i ->
             val item = arr.optJSONObject(i)
             val title = item?.optString("title", "Post") ?: "Post"
             if (title.length > 70) title.take(67) + "..." else title
         }
 
-        AlertDialog.Builder(this)
-            .setTitle("History (${arr.length()} posts)")
-            .setItems(labels) { _, which ->
-                val url = arr.optJSONObject(which)?.optString("url")
-                if (!url.isNullOrEmpty()) {
-                    clearStuckOverlays(webView)
-                    webView.loadUrl(url)
-                }
-            }
-            .setNeutralButton("Clear History") { _, _ ->
+        showStyledMenu(
+            title = "History (${arr.length()} posts)",
+            items = labels,
+            footerText = "Clear History",
+            onFooterClick = {
                 prefs.edit().remove("viewed_history").apply()
                 Toast.makeText(this, "History cleared", Toast.LENGTH_SHORT).show()
             }
-            .setNegativeButton("Close", null)
-            .show()
+        ) { which ->
+            val url = arr.optJSONObject(which)?.optString("url")
+            if (!url.isNullOrEmpty()) {
+                clearStuckOverlays(webView)
+                webView.loadUrl(url)
+            }
+        }
     }
 
     private fun clearDesktopCookies(cm: CookieManager) {
@@ -349,22 +570,14 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showSearchDialog() {
-        val input = EditText(this).apply {
-            hint = "Search Reddit..."
-            setSingleLine(true)
+        showStyledInputDialog(
+            title = "Search Reddit",
+            hint = "Search Reddit...",
+            confirmLabel = "Search"
+        ) { query ->
+            clearStuckOverlays(webView)
+            webView.loadUrl("https://www.reddit.com/search/?q=${Uri.encode(query)}")
         }
-        AlertDialog.Builder(this)
-            .setTitle("Search Reddit")
-            .setView(input)
-            .setPositiveButton("Search") { _, _ ->
-                val query = input.text.toString().trim()
-                if (query.isNotEmpty()) {
-                    clearStuckOverlays(webView)
-                    webView.loadUrl("https://www.reddit.com/search/?q=${Uri.encode(query)}")
-                }
-            }
-            .setNegativeButton("Cancel", null)
-            .show()
     }
 
     private fun showSubsDialog() {
@@ -384,25 +597,22 @@ class MainActivity : AppCompatActivity() {
         )
         synced.forEach { menuItems.add("r/$it") }
 
-        AlertDialog.Builder(this)
-            .setTitle("Subreddits (${synced.size} synced)")
-            .setItems(menuItems.toTypedArray()) { _, which ->
-                clearStuckOverlays(webView)
-                when (which) {
-                    0 -> webView.loadUrl("https://www.reddit.com/best/")
-                    1 -> webView.loadUrl("https://www.reddit.com/r/popular/")
-                    2 -> webView.loadUrl("https://www.reddit.com/r/all/")
-                    3 -> showHistoryDialog()
-                    4 -> syncMySubreddits()
-                    5 -> showGoToSubredditDialog()
-                    else -> {
-                        val sub = menuItems[which].removePrefix("r/")
-                        clearDesktopCookies(CookieManager.getInstance())
-                        webView.loadUrl("https://www.reddit.com/r/$sub/")
-                    }
+        showStyledMenu("Subreddits (${synced.size} synced)", menuItems) { which ->
+            clearStuckOverlays(webView)
+            when (which) {
+                0 -> webView.loadUrl("https://www.reddit.com/best/")
+                1 -> webView.loadUrl("https://www.reddit.com/r/popular/")
+                2 -> webView.loadUrl("https://www.reddit.com/r/all/")
+                3 -> showHistoryDialog()
+                4 -> syncMySubreddits()
+                5 -> showGoToSubredditDialog()
+                else -> {
+                    val sub = menuItems[which].removePrefix("r/")
+                    clearDesktopCookies(CookieManager.getInstance())
+                    webView.loadUrl("https://www.reddit.com/r/$sub/")
                 }
             }
-            .show()
+        }
     }
 
     private fun syncMySubreddits() {
@@ -471,22 +681,17 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showGoToSubredditDialog() {
-        val input = EditText(this).apply {
-            hint = "e.g. AskReddit"
-            setSingleLine(true)
-        }
-        AlertDialog.Builder(this)
-            .setTitle("Go to subreddit")
-            .setView(input)
-            .setPositiveButton("Go") { _, _ ->
-                val sub = input.text.toString().trim().removePrefix("r/").removePrefix("/")
-                if (sub.isNotEmpty()) {
-                    clearDesktopCookies(CookieManager.getInstance())
-                    webView.loadUrl("https://www.reddit.com/r/$sub/")
-                }
+        showStyledInputDialog(
+            title = "Go to subreddit",
+            hint = "e.g. AskReddit",
+            confirmLabel = "Go"
+        ) { raw ->
+            val sub = raw.removePrefix("r/").removePrefix("/")
+            if (sub.isNotEmpty()) {
+                clearDesktopCookies(CookieManager.getInstance())
+                webView.loadUrl("https://www.reddit.com/r/$sub/")
             }
-            .setNegativeButton("Cancel", null)
-            .show()
+        }
     }
 
     private fun saveCookiesForAccount(accountNum: Int) {
@@ -519,7 +724,7 @@ class MainActivity : AppCompatActivity() {
             currentAccount = targetAccount
             runOnUiThread {
                 acctBtn.text = "Acct $currentAccount"
-                Toast.makeText(this, "Switched to Account $currentAccount", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, "Switched to Account $targetAccount", Toast.LENGTH_SHORT).show()
                 if (savedTargetCookies.isEmpty()) {
                     webView.loadUrl("https://www.reddit.com/login/")
                 } else {
@@ -530,33 +735,30 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showAccountDialog() {
-        val gridLabel = if (isGridMode) "Grid Mode: ON (Tap to turn OFF)" else "Grid Mode: OFF (Tap to turn ON)"
-        val labels = arrayOf(
-            "Account 1${if (currentAccount == 1) " (Active)" else ""}",
-            "Account 2${if (currentAccount == 2) " (Active)" else ""}",
+        val gridLabel = if (isGridMode) "Grid Mode: ON  (Tap to turn OFF)" else "Grid Mode: OFF  (Tap to turn ON)"
+        val labels = listOf(
+            "Account 1${if (currentAccount == 1) "  • Active" else ""}",
+            "Account 2${if (currentAccount == 2) "  • Active" else ""}",
             gridLabel,
             "History (Viewed Posts)",
             "Settings (Preferences)",
             "Login Page (Current Account)"
         )
-        AlertDialog.Builder(this)
-            .setTitle("Accounts & Settings")
-            .setItems(labels) { _, which ->
-                clearStuckOverlays(webView)
-                when (which) {
-                    0 -> switchToAccount(1)
-                    1 -> switchToAccount(2)
-                    2 -> {
-                        isGridMode = !isGridMode
-                        Toast.makeText(this, if (isGridMode) "Grid ON" else "Grid OFF", Toast.LENGTH_SHORT).show()
-                        injectCustomCss(webView)
-                    }
-                    3 -> showHistoryDialog()
-                    4 -> webView.loadUrl("https://www.reddit.com/settings/preferences")
-                    5 -> webView.loadUrl("https://www.reddit.com/login/")
+        showStyledMenu("Accounts & Settings", labels) { which ->
+            clearStuckOverlays(webView)
+            when (which) {
+                0 -> switchToAccount(1)
+                1 -> switchToAccount(2)
+                2 -> {
+                    isGridMode = !isGridMode
+                    Toast.makeText(this, if (isGridMode) "Grid ON" else "Grid OFF", Toast.LENGTH_SHORT).show()
+                    injectCustomCss(webView)
                 }
+                3 -> showHistoryDialog()
+                4 -> webView.loadUrl("https://www.reddit.com/settings/preferences")
+                5 -> webView.loadUrl("https://www.reddit.com/login/")
             }
-            .show()
+        }
     }
 
     private fun clearStuckOverlays(view: WebView?) {
@@ -565,16 +767,49 @@ class MainActivity : AppCompatActivity() {
                 document.body.style.removeProperty('overflow');
                 document.body.style.removeProperty('position');
                 document.documentElement.style.removeProperty('overflow');
-                document.querySelectorAll('[inert]').forEach(function(el) {
-                    el.removeAttribute('inert');
-                });
-                document.querySelectorAll('dialog[open]').forEach(function(d) {
-                    try { d.close(); } catch (e) { d.removeAttribute('open'); }
-                });
-                document.querySelectorAll('shreddit-overlay-display, .rpl-bottom-sheet-backdrop').forEach(function(el) {
-                    el.style.display = 'none';
-                    el.style.pointerEvents = 'none';
-                });
+
+                function nukeInRoot(root) {
+                    if (!root || !root.querySelectorAll) return;
+
+                    root.querySelectorAll('[inert]').forEach(function(el) {
+                        el.removeAttribute('inert');
+                    });
+
+                    root.querySelectorAll('dialog[open]').forEach(function(d) {
+                        try { d.close(); } catch (e) { d.removeAttribute('open'); }
+                    });
+
+                    root.querySelectorAll(
+                        'shreddit-overlay-display, .rpl-bottom-sheet-backdrop, xpromo-bottom-bar, ' +
+                        'shreddit-async-loader[bundlename*="xpromo"], auth-flow-modal, ' +
+                        '[data-testid*="overlay"], [data-testid*="backdrop"], [data-testid*="modal"]'
+                    ).forEach(function(el) {
+                        el.style.setProperty('display', 'none', 'important');
+                        el.style.setProperty('pointer-events', 'none', 'important');
+                    });
+
+                    var vh = window.innerHeight || 800;
+                    root.querySelectorAll('*').forEach(function(el) {
+                        var tag = (el.tagName || '').toLowerCase();
+                        if (tag === 'html' || tag === 'body' || tag === 'shreddit-app' || tag === 'shreddit-feed') return;
+                        var cs = window.getComputedStyle(el);
+                        if (!cs) return;
+                        if (cs.position === 'fixed' || cs.position === 'sticky') {
+                            var r = el.getBoundingClientRect();
+                            var z = parseInt(cs.zIndex, 10) || 0;
+                            // Targets tall/wide fixed bottom overlays/backdrops
+                            if (r.bottom >= vh - 20 && r.height >= vh * 0.25 && r.width >= window.innerWidth * 0.7 && z >= 1) {
+                                el.style.setProperty('display', 'none', 'important');
+                                el.style.setProperty('pointer-events', 'none', 'important');
+                            }
+                        }
+                        if (el.shadowRoot) {
+                            nukeInRoot(el.shadowRoot);
+                        }
+                    });
+                }
+
+                nukeInRoot(document);
             })();
         """.trimIndent()
         view?.evaluateJavascript(js, null)
