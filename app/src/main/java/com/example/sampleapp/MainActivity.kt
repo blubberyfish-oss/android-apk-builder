@@ -1,6 +1,8 @@
 package com.example.sampleapp
 
 import android.annotation.SuppressLint
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.res.ColorStateList
@@ -63,6 +65,87 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         }
+
+        @JavascriptInterface
+        fun copyDomDump(text: String) {
+            runOnUiThread {
+                val cb = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                cb.setPrimaryClip(ClipData.newPlainText("RedditDOM", text))
+                Toast.makeText(this@MainActivity, "DOM copied (${text.length} chars) — paste it in chat", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    private fun dumpCurrentDom() {
+        val js = """
+            (function() {
+                try {
+                    var info = {
+                        url: window.location.href,
+                        scrollY: window.scrollY,
+                        gridOn: document.documentElement.classList.contains('rw-grid-on'),
+                        postCount: document.querySelectorAll('shreddit-post').length
+                    };
+
+                    var post = document.querySelector('shreddit-post');
+                    if (post) {
+                        info.postAttrs = {};
+                        ['id', 'permalink', 'content-href', 'post-type', 'subreddit-prefixed-name'].forEach(function(a) {
+                            info.postAttrs[a] = post.getAttribute(a);
+                        });
+
+                        // Direct light DOM slots inside <shreddit-post>
+                        info.lightChildren = Array.from(post.children).map(function(el) {
+                            return el.tagName.toLowerCase() +
+                                (el.getAttribute('slot') ? '[slot="' + el.getAttribute('slot') + '"]' : '') +
+                                (el.id ? '#' + el.id : '');
+                        });
+
+                        // Direct Shadow DOM children inside <shreddit-post>
+                        if (post.shadowRoot) {
+                            info.shadowChildren = Array.from(post.shadowRoot.children).map(function(el) {
+                                return el.tagName.toLowerCase() +
+                                    (el.className && typeof el.className === 'string' ? '.' + el.className.trim().split(/\s+/).slice(0, 3).join('.') : '') +
+                                    (el.getAttribute('data-testid') ? '[data-testid="' + el.getAttribute('data-testid') + '"]' : '');
+                            });
+                            info.shadowHtmlSample = post.shadowRoot.innerHTML.slice(0, 1500);
+                        } else {
+                            info.shadowChildren = 'NO_SHADOW_ROOT';
+                        }
+
+                        // Images & galleries inside the post
+                        var imgs = [];
+                        function scanImgs(root) {
+                            if (!root || !root.querySelectorAll) return;
+                            root.querySelectorAll('img').forEach(function(img) {
+                                var r = img.getBoundingClientRect();
+                                imgs.push({
+                                    src: (img.currentSrc || img.src || '').slice(0, 120),
+                                    w: Math.round(r.width),
+                                    h: Math.round(r.height),
+                                    top: Math.round(r.top)
+                                });
+                            });
+                            root.querySelectorAll('*').forEach(function(el) {
+                                if (el.shadowRoot) scanImgs(el.shadowRoot);
+                            });
+                        }
+                        scanImgs(post);
+                        info.images = imgs.slice(0, 6);
+
+                        var gallery = post.querySelector('gallery-carousel, shreddit-gallery');
+                        info.hasGallery = !!gallery;
+                    } else {
+                        info.error = 'NO shreddit-post found';
+                    }
+
+                    window.AndroidBridge.copyDomDump(JSON.stringify(info, null, 2));
+                } catch (err) {
+                    window.AndroidBridge.copyDomDump('DUMP_ERROR: ' + (err && err.stack ? err.stack : err));
+                }
+            })();
+        """.trimIndent()
+        webView.evaluateJavascript(js, null)
     }
 
     private fun saveSubredditSort(subreddit: String, sortSuffix: String) {
@@ -223,7 +306,7 @@ class MainActivity : AppCompatActivity() {
             )
             setBackgroundColor(Color.parseColor("#0F171A"))
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(12, 10, 12, 10)
+            setPadding(8, 10, 8, 10)
             elevation = 12f
         }
 
@@ -245,21 +328,21 @@ class MainActivity : AppCompatActivity() {
             )
             return Button(this).apply {
                 text = label
-                textSize = 12f
-                letterSpacing = 0.02f
+                textSize = 11f
+                letterSpacing = 0.01f
                 setTextColor(Color.parseColor("#E3ECEF"))
                 background = ripple
                 stateListAnimator = null
                 isAllCaps = false
                 minHeight = 0
                 minimumHeight = 0
-                setPadding(8, 18, 8, 18)
+                setPadding(4, 18, 4, 18)
                 layoutParams = LinearLayout.LayoutParams(
                     0,
                     ViewGroup.LayoutParams.WRAP_CONTENT,
                     1f
                 ).apply {
-                    setMargins(4, 0, 4, 0)
+                    setMargins(2, 0, 2, 0)
                 }
                 setOnClickListener { onClick() }
             }
@@ -339,6 +422,10 @@ class MainActivity : AppCompatActivity() {
             showSearchDialog()
         }
 
+        val dumpBtn = makeNavButton("Dump") {
+            dumpCurrentDom()
+        }
+
         acctBtn = makeNavButton("Acct $currentAccount") {
             showAccountDialog()
         }
@@ -347,6 +434,7 @@ class MainActivity : AppCompatActivity() {
         bottomBar.addView(subsBtn)
         bottomBar.addView(sortBtn)
         bottomBar.addView(searchBtn)
+        bottomBar.addView(dumpBtn)
         bottomBar.addView(acctBtn)
 
         rootLayout.addView(swipeRefresh)
@@ -1074,69 +1162,6 @@ class MainActivity : AppCompatActivity() {
                 overflow: hidden !important;
                 position: relative !important;
             }
-            html.rw-grid-on shreddit-feed shreddit-post [slot="post-media-container"],
-            html.rw-grid-on shreddit-feed shreddit-post shreddit-blurred-container,
-            html.rw-grid-on shreddit-feed shreddit-post [slot="thumbnail"] {
-                order: 1 !important;
-                width: 100% !important;
-                max-height: 220px !important;
-                overflow: hidden !important;
-                border-radius: 8px !important;
-                display: block !important;
-                margin: 0 !important;
-            }
-            html.rw-grid-on shreddit-feed shreddit-post img,
-            html.rw-grid-on shreddit-feed shreddit-post video {
-                width: 100% !important;
-                height: auto !important;
-                max-height: 220px !important;
-                object-fit: cover !important;
-                border-radius: 8px !important;
-                display: block !important;
-            }
-            html.rw-grid-on shreddit-feed shreddit-post [slot="credit-bar"] {
-                order: 2 !important;
-                transform: scale(0.72) !important;
-                transform-origin: left center !important;
-                width: 138% !important;
-                margin-top: 4px !important;
-                margin-bottom: -4px !important;
-                opacity: 0.85 !important;
-            }
-            html.rw-grid-on shreddit-feed shreddit-post [slot="credit-bar"] shreddit-join-button,
-            html.rw-grid-on shreddit-feed shreddit-post [slot="text-body"] {
-                display: none !important;
-            }
-            html.rw-grid-on shreddit-feed shreddit-post [slot="title"],
-            html.rw-grid-on shreddit-feed shreddit-post h1,
-            html.rw-grid-on shreddit-feed shreddit-post h2,
-            html.rw-grid-on shreddit-feed shreddit-post h3,
-            html.rw-grid-on shreddit-feed shreddit-post a[slot="title"] {
-                order: 3 !important;
-                font-size: 11px !important;
-                line-height: 1.25 !important;
-                display: -webkit-box !important;
-                -webkit-line-clamp: 2 !important;
-                -webkit-box-orient: vertical !important;
-                overflow: hidden !important;
-                margin: 4px 0 2px 0 !important;
-                word-break: break-word !important;
-            }
-            html.rw-grid-on shreddit-feed shreddit-post [slot="action-bar"],
-            html.rw-grid-on shreddit-feed shreddit-post [data-testid="action-row"],
-            html.rw-grid-on shreddit-feed shreddit-post .action-row {
-                order: 4 !important;
-                margin-top: 2px !important;
-            }
-            html.rw-grid-on shreddit-feed shreddit-post [slot="credit-bar"] faceplate-timeago {
-                display: inline-block !important;
-                transform: scale(0.85) !important;
-                transform-origin: left center !important;
-                opacity: 0.78 !important;
-            }
-            html.rw-grid-on shreddit-feed shreddit-post [slot="credit-bar"] time {
-                transform: none !important;
-            }
             """
         } else {
             ""
@@ -1229,7 +1254,6 @@ class MainActivity : AppCompatActivity() {
                     } catch (e) {}
                 }
 
-                // Only disable SwipeRefreshLayout while touching a gallery; let Reddit handle the swipe natively
                 function enableNativeGalleryTouch() {
                     if (window._galleryTouchAdded) return;
                     window._galleryTouchAdded = true;
