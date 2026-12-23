@@ -94,26 +94,31 @@ class MainActivity : AppCompatActivity() {
                             info.postAttrs[a] = post.getAttribute(a);
                         });
 
-                        // Direct light DOM slots inside <shreddit-post>
                         info.lightChildren = Array.from(post.children).map(function(el) {
                             return el.tagName.toLowerCase() +
                                 (el.getAttribute('slot') ? '[slot="' + el.getAttribute('slot') + '"]' : '') +
                                 (el.id ? '#' + el.id : '');
                         });
 
-                        // Direct Shadow DOM children inside <shreddit-post>
+                        var lightDiv = post.querySelector(':scope > div');
+                        if (lightDiv) {
+                            info.lightDivChildren = Array.from(lightDiv.children).map(function(el) {
+                                return el.tagName.toLowerCase() +
+                                    (el.className && typeof el.className === 'string' ? '.' + el.className.trim().split(/\s+/).slice(0, 3).join('.') : '') +
+                                    (el.getAttribute('slot') ? '[slot="' + el.getAttribute('slot') + '"]' : '');
+                            });
+                        }
+
                         if (post.shadowRoot) {
                             info.shadowChildren = Array.from(post.shadowRoot.children).map(function(el) {
                                 return el.tagName.toLowerCase() +
                                     (el.className && typeof el.className === 'string' ? '.' + el.className.trim().split(/\s+/).slice(0, 3).join('.') : '') +
                                     (el.getAttribute('data-testid') ? '[data-testid="' + el.getAttribute('data-testid') + '"]' : '');
                             });
-                            info.shadowHtmlSample = post.shadowRoot.innerHTML.slice(0, 1500);
                         } else {
                             info.shadowChildren = 'NO_SHADOW_ROOT';
                         }
 
-                        // Images & galleries inside the post
                         var imgs = [];
                         function scanImgs(root) {
                             if (!root || !root.querySelectorAll) return;
@@ -1161,6 +1166,72 @@ class MainActivity : AppCompatActivity() {
                 background: #131b1e !important;
                 overflow: hidden !important;
                 position: relative !important;
+            }
+            /* Reorder inside the light-DOM wrapper div that holds credit bar, title, and media */
+            html.rw-grid-on shreddit-feed shreddit-post > div {
+                display: flex !important;
+                flex-direction: column !important;
+                width: 100% !important;
+                min-width: 0 !important;
+            }
+            /* Stack link-post title + thumbnail vertically so text doesn't squeeze into a narrow column */
+            html.rw-grid-on shreddit-feed shreddit-post[post-type="link"] > div > div,
+            html.rw-grid-on shreddit-feed shreddit-post[post-type="link"] .flex-row {
+                flex-direction: column !important;
+                align-items: stretch !important;
+            }
+            html.rw-grid-on shreddit-feed shreddit-post [slot="post-media-container"],
+            html.rw-grid-on shreddit-feed shreddit-post shreddit-blurred-container,
+            html.rw-grid-on shreddit-feed shreddit-post [slot="thumbnail"],
+            html.rw-grid-on shreddit-feed shreddit-post a[slot="thumbnail"],
+            html.rw-grid-on shreddit-feed shreddit-post .post-media-container {
+                order: 1 !important;
+                width: 100% !important;
+                max-width: 100% !important;
+                max-height: 220px !important;
+                overflow: hidden !important;
+                border-radius: 8px !important;
+                display: block !important;
+                margin: 0 0 4px 0 !important;
+                flex-shrink: 0 !important;
+            }
+            html.rw-grid-on shreddit-feed shreddit-post img:not([src*="profileIcon"]):not([src*="avatar"]):not([src*="communityIcon"]),
+            html.rw-grid-on shreddit-feed shreddit-post video {
+                width: 100% !important;
+                height: auto !important;
+                max-height: 220px !important;
+                object-fit: cover !important;
+                border-radius: 8px !important;
+                display: block !important;
+            }
+            html.rw-grid-on shreddit-feed shreddit-post [slot="credit-bar"],
+            html.rw-grid-on shreddit-feed shreddit-post .credit-bar {
+                order: 2 !important;
+                width: 100% !important;
+                margin-top: 2px !important;
+                font-size: 10px !important;
+            }
+            html.rw-grid-on shreddit-feed shreddit-post [slot="title"],
+            html.rw-grid-on shreddit-feed shreddit-post a[slot="title"],
+            html.rw-grid-on shreddit-feed shreddit-post h1,
+            html.rw-grid-on shreddit-feed shreddit-post h2,
+            html.rw-grid-on shreddit-feed shreddit-post h3 {
+                order: 3 !important;
+                width: 100% !important;
+                min-width: 0 !important;
+                font-size: 11px !important;
+                line-height: 1.25 !important;
+                display: -webkit-box !important;
+                -webkit-line-clamp: 2 !important;
+                -webkit-box-orient: vertical !important;
+                overflow: hidden !important;
+                margin: 3px 0 2px 0 !important;
+                word-break: normal !important;
+                overflow-wrap: break-word !important;
+            }
+            html.rw-grid-on shreddit-feed shreddit-post [slot="text-body"],
+            html.rw-grid-on shreddit-feed shreddit-post shreddit-join-button {
+                display: none !important;
             }
             """
         } else {
