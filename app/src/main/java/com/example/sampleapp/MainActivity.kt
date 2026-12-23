@@ -3,10 +3,14 @@ package com.example.sampleapp
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
+import android.content.res.ColorStateList
 import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.RippleDrawable
 import android.net.Uri
 import android.os.Bundle
 import android.view.Gravity
+import android.view.View
 import android.view.ViewGroup
 import android.webkit.CookieManager
 import android.webkit.WebChromeClient
@@ -23,6 +27,7 @@ import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
 import org.json.JSONArray
+import org.json.JSONObject
 
 class MainActivity : AppCompatActivity() {
 
@@ -77,30 +82,60 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+        val divider = View(this).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                1
+            )
+            setBackgroundColor(Color.parseColor("#1E2C32"))
+        }
+
         val bottomBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT
             )
-            setBackgroundColor(Color.parseColor("#111A1E"))
+            setBackgroundColor(Color.parseColor("#0F171A"))
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(4, 6, 4, 6)
+            setPadding(12, 10, 12, 10)
+            elevation = 12f
         }
 
         fun makeNavButton(label: String, onClick: () -> Unit): Button {
+            val shape = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = 999f
+                setColor(Color.TRANSPARENT)
+            }
+            val mask = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = 999f
+                setColor(Color.WHITE)
+            }
+            val ripple = RippleDrawable(
+                ColorStateList.valueOf(Color.parseColor("#33FFFFFF")),
+                shape,
+                mask
+            )
             return Button(this).apply {
                 text = label
-                textSize = 11f
-                setTextColor(Color.WHITE)
-                setBackgroundColor(Color.TRANSPARENT)
+                textSize = 12f
+                letterSpacing = 0.02f
+                setTextColor(Color.parseColor("#E3ECEF"))
+                background = ripple
+                stateListAnimator = null
                 isAllCaps = false
-                setPadding(4, 0, 4, 0)
+                minHeight = 0
+                minimumHeight = 0
+                setPadding(8, 18, 8, 18)
                 layoutParams = LinearLayout.LayoutParams(
                     0,
                     ViewGroup.LayoutParams.WRAP_CONTENT,
                     1f
-                )
+                ).apply {
+                    setMargins(4, 0, 4, 0)
+                }
                 setOnClickListener { onClick() }
             }
         }
@@ -174,6 +209,7 @@ class MainActivity : AppCompatActivity() {
         bottomBar.addView(acctBtn)
 
         rootLayout.addView(swipeRefresh)
+        rootLayout.addView(divider)
         rootLayout.addView(bottomBar)
         setContentView(rootLayout)
 
@@ -222,6 +258,7 @@ class MainActivity : AppCompatActivity() {
                 swipeRefresh.isRefreshing = false
                 clearDesktopCookies(CookieManager.getInstance())
                 saveCookiesForAccount(currentAccount)
+                recordHistoryIfPost(url, view?.title)
                 injectCustomCss(view)
             }
         }
@@ -238,6 +275,70 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         })
+    }
+
+    private fun recordHistoryIfPost(url: String?, rawTitle: String?) {
+        if (url.isNullOrBlank() || !url.contains("/comments/")) return
+        val cleanUrl = url.substringBefore("#")
+        val cleanTitle = rawTitle
+            ?.replace(Regex("\\s*:\\s*r/[^\\s]+$"), "")
+            ?.replace(Regex("\\s*-\\s*Reddit$"), "")
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() }
+            ?: cleanUrl
+
+        val historyStr = prefs.getString("viewed_history", "[]") ?: "[]"
+        val oldArr = try { JSONArray(historyStr) } catch (e: Exception) { JSONArray() }
+        val newArr = JSONArray()
+
+        val entry = JSONObject().apply {
+            put("title", cleanTitle)
+            put("url", cleanUrl)
+            put("time", System.currentTimeMillis())
+        }
+        newArr.put(entry)
+
+        for (i in 0 until oldArr.length()) {
+            if (newArr.length() >= 100) break
+            val item = oldArr.optJSONObject(i) ?: continue
+            if (item.optString("url") != cleanUrl) {
+                newArr.put(item)
+            }
+        }
+
+        prefs.edit().putString("viewed_history", newArr.toString()).apply()
+    }
+
+    private fun showHistoryDialog() {
+        val historyStr = prefs.getString("viewed_history", "[]") ?: "[]"
+        val arr = try { JSONArray(historyStr) } catch (e: Exception) { JSONArray() }
+
+        if (arr.length() == 0) {
+            Toast.makeText(this, "No viewed posts yet", Toast.LENGTH_SHORT).show()
+            return
+        }
+
+        val labels = Array(arr.length()) { i ->
+            val item = arr.optJSONObject(i)
+            val title = item?.optString("title", "Post") ?: "Post"
+            if (title.length > 70) title.take(67) + "..." else title
+        }
+
+        AlertDialog.Builder(this)
+            .setTitle("History (${arr.length()} posts)")
+            .setItems(labels) { _, which ->
+                val url = arr.optJSONObject(which)?.optString("url")
+                if (!url.isNullOrEmpty()) {
+                    clearStuckOverlays(webView)
+                    webView.loadUrl(url)
+                }
+            }
+            .setNeutralButton("Clear History") { _, _ ->
+                prefs.edit().remove("viewed_history").apply()
+                Toast.makeText(this, "History cleared", Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton("Close", null)
+            .show()
     }
 
     private fun clearDesktopCookies(cm: CookieManager) {
@@ -277,6 +378,7 @@ class MainActivity : AppCompatActivity() {
             "Home",
             "Popular",
             "All",
+            "History (Viewed Posts)",
             "↻ Sync My Subscriptions (Acct $currentAccount)",
             "Go to r/..."
         )
@@ -290,8 +392,9 @@ class MainActivity : AppCompatActivity() {
                     0 -> webView.loadUrl("https://www.reddit.com/best/")
                     1 -> webView.loadUrl("https://www.reddit.com/r/popular/")
                     2 -> webView.loadUrl("https://www.reddit.com/r/all/")
-                    3 -> syncMySubreddits()
-                    4 -> showGoToSubredditDialog()
+                    3 -> showHistoryDialog()
+                    4 -> syncMySubreddits()
+                    5 -> showGoToSubredditDialog()
                     else -> {
                         val sub = menuItems[which].removePrefix("r/")
                         clearDesktopCookies(CookieManager.getInstance())
@@ -432,6 +535,7 @@ class MainActivity : AppCompatActivity() {
             "Account 1${if (currentAccount == 1) " (Active)" else ""}",
             "Account 2${if (currentAccount == 2) " (Active)" else ""}",
             gridLabel,
+            "History (Viewed Posts)",
             "Settings (Preferences)",
             "Login Page (Current Account)"
         )
@@ -447,8 +551,9 @@ class MainActivity : AppCompatActivity() {
                         Toast.makeText(this, if (isGridMode) "Grid ON" else "Grid OFF", Toast.LENGTH_SHORT).show()
                         injectCustomCss(webView)
                     }
-                    3 -> webView.loadUrl("https://www.reddit.com/settings/preferences")
-                    4 -> webView.loadUrl("https://www.reddit.com/login/")
+                    3 -> showHistoryDialog()
+                    4 -> webView.loadUrl("https://www.reddit.com/settings/preferences")
+                    5 -> webView.loadUrl("https://www.reddit.com/login/")
                 }
             }
             .show()
@@ -547,8 +652,18 @@ class MainActivity : AppCompatActivity() {
                 display: none !important;
             }
             shreddit-feed shreddit-post [slot="credit-bar"] {
-                font-size: 9px !important;
-                opacity: 0.8 !important;
+                transform: scale(0.75) !important;
+                transform-origin: left center !important;
+                width: 133% !important;
+                margin-bottom: -4px !important;
+                opacity: 0.85 !important;
+            }
+            shreddit-feed shreddit-post [slot="credit-bar"] faceplate-timeago,
+            shreddit-feed shreddit-post [slot="credit-bar"] time {
+                display: inline-block !important;
+                transform: scale(0.67) !important;
+                transform-origin: left center !important;
+                opacity: 0.75 !important;
             }
             """
         } else {
@@ -755,19 +870,19 @@ class MainActivity : AppCompatActivity() {
                                 [slot="action-bar"],
                                 div:has(> button[aria-label*="upvote"]),
                                 div:has(> faceplate-number) {
-                                    transform: scale(0.72) !important;
+                                    transform: scale(0.5) !important;
                                     transform-origin: left center !important;
-                                    margin-top: -2px !important;
-                                    margin-bottom: -6px !important;
+                                    margin-top: -6px !important;
+                                    margin-bottom: -10px !important;
                                 }
                             `;
                             post.shadowRoot.appendChild(s);
                         }
                         post.querySelectorAll('[data-testid="action-row"], .action-row, [slot="action-bar"]').forEach(function(bar) {
-                            bar.style.setProperty('transform', 'scale(0.72)', 'important');
+                            bar.style.setProperty('transform', 'scale(0.5)', 'important');
                             bar.style.setProperty('transform-origin', 'left center', 'important');
-                            bar.style.setProperty('margin-top', '-2px', 'important');
-                            bar.style.setProperty('margin-bottom', '-6px', 'important');
+                            bar.style.setProperty('margin-top', '-6px', 'important');
+                            bar.style.setProperty('margin-bottom', '-10px', 'important');
                         });
                     });
                 }
