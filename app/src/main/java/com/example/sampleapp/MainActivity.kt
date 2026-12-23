@@ -876,7 +876,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun injectCustomCss(view: WebView?) {
-        val gridCss = if (isGridMode) {
+        val currentUrl = view?.url ?: ""
+        val isProfilePage = currentUrl.contains("/user/") || currentUrl.contains("/u/")
+
+        val gridCss = if (isGridMode && !isProfilePage) {
             """
             shreddit-feed {
                 display: grid !important;
@@ -1038,6 +1041,8 @@ class MainActivity : AppCompatActivity() {
 
                 function packMasonryGrid() {
                     if (!${if (isGridMode) "true" else "false"}) return;
+                    var path = window.location.pathname || '/';
+                    if (path.indexOf('/user/') === 0 || path.indexOf('/u/') === 0) return;
                     if (window._packRaf) return;
                     window._packRaf = requestAnimationFrame(function() {
                         window._packRaf = null;
@@ -1193,6 +1198,13 @@ class MainActivity : AppCompatActivity() {
                         var rect = img.getBoundingClientRect();
                         if (rect.width < 100 || rect.height < 100) return;
 
+                        try {
+                            var u = new URL(src, window.location.href);
+                            if (u.pathname === '/media' && u.searchParams.get('url')) {
+                                src = u.searchParams.get('url');
+                            }
+                        } catch (err) {}
+
                         e.preventDefault();
                         e.stopPropagation();
                         window.location.href = src;
@@ -1201,6 +1213,8 @@ class MainActivity : AppCompatActivity() {
 
                 function shrinkVoteBars() {
                     if (!${if (isGridMode) "true" else "false"}) return;
+                    var path = window.location.pathname || '/';
+                    if (path.indexOf('/user/') === 0 || path.indexOf('/u/') === 0) return;
                     document.querySelectorAll('shreddit-feed shreddit-post').forEach(function(post) {
                         if (post.shadowRoot && !post.shadowRoot.getElementById('compact-vote-style')) {
                             var s = document.createElement('style');
@@ -1232,9 +1246,10 @@ class MainActivity : AppCompatActivity() {
                     document.body.style.removeProperty('overflow');
                     document.documentElement.style.removeProperty('overflow');
 
+                    var isPostPage = (window.location.pathname || '').indexOf('/comments/') !== -1;
                     document.querySelectorAll('button, a').forEach(function(el) {
                         var t = (el.innerText || '').trim();
-                        if (t === 'View more comments' && !el.dataset.autoClicked) {
+                        if (isPostPage && t === 'View more comments' && !el.dataset.autoClicked) {
                             el.dataset.autoClicked = '1';
                             el.click();
                         }
