@@ -951,7 +951,6 @@ class MainActivity : AppCompatActivity() {
                     s.id = 'rw-scroll-unlock';
                     s.textContent =
                         'html, body { ' +
-                        '  overflow-y: visible !important; ' +
                         '  touch-action: pan-y !important; ' +
                         '  pointer-events: auto !important; ' +
                         '}';
@@ -1039,14 +1038,11 @@ class MainActivity : AppCompatActivity() {
         val gridCss = if (isGridMode) {
             """
             html.rw-grid-on shreddit-feed {
-                display: grid !important;
-                grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
-                grid-auto-rows: 4px !important;
-                column-gap: 4px !important;
-                row-gap: 0px !important;
-                padding: 0 3px 3px 3px !important;
+                display: block !important;
+                column-count: 2 !important;
+                column-gap: 6px !important;
+                padding: 4px !important;
                 margin-top: 0px !important;
-                align-items: start !important;
                 overflow-anchor: none !important;
             }
             html.rw-grid-on shreddit-feed > faceplate-batch {
@@ -1064,41 +1060,59 @@ class MainActivity : AppCompatActivity() {
             html.rw-grid-on shreddit-feed > faceplate-batch > shreddit-post {
                 display: flex !important;
                 flex-direction: column !important;
+                break-inside: avoid !important;
+                -webkit-column-break-inside: avoid !important;
+                page-break-inside: avoid !important;
                 min-width: 0 !important;
                 width: 100% !important;
                 box-sizing: border-box !important;
-                border-radius: 8px !important;
+                border-radius: 10px !important;
                 border: 1px solid #243036 !important;
-                margin: 0 0 3px 0 !important;
-                padding: 4px !important;
+                margin: 0 0 6px 0 !important;
+                padding: 5px !important;
                 background: #131b1e !important;
                 overflow: hidden !important;
                 position: relative !important;
-                contain: layout style !important;
             }
             html.rw-grid-on shreddit-feed shreddit-post [slot="post-media-container"],
             html.rw-grid-on shreddit-feed shreddit-post shreddit-blurred-container,
             html.rw-grid-on shreddit-feed shreddit-post [slot="thumbnail"] {
-                order: -1 !important;
+                order: 1 !important;
                 width: 100% !important;
-                max-height: 165px !important;
+                max-height: 220px !important;
                 overflow: hidden !important;
-                border-radius: 6px !important;
+                border-radius: 8px !important;
                 display: block !important;
+                margin: 0 !important;
             }
             html.rw-grid-on shreddit-feed shreddit-post img,
             html.rw-grid-on shreddit-feed shreddit-post video {
                 width: 100% !important;
-                max-height: 165px !important;
+                height: auto !important;
+                max-height: 220px !important;
                 object-fit: cover !important;
-                border-radius: 6px !important;
+                border-radius: 8px !important;
                 display: block !important;
+            }
+            html.rw-grid-on shreddit-feed shreddit-post [slot="credit-bar"] {
+                order: 2 !important;
+                transform: scale(0.72) !important;
+                transform-origin: left center !important;
+                width: 138% !important;
+                margin-top: 4px !important;
+                margin-bottom: -4px !important;
+                opacity: 0.85 !important;
+            }
+            html.rw-grid-on shreddit-feed shreddit-post [slot="credit-bar"] shreddit-join-button,
+            html.rw-grid-on shreddit-feed shreddit-post [slot="text-body"] {
+                display: none !important;
             }
             html.rw-grid-on shreddit-feed shreddit-post [slot="title"],
             html.rw-grid-on shreddit-feed shreddit-post h1,
             html.rw-grid-on shreddit-feed shreddit-post h2,
             html.rw-grid-on shreddit-feed shreddit-post h3,
             html.rw-grid-on shreddit-feed shreddit-post a[slot="title"] {
+                order: 3 !important;
                 font-size: 11px !important;
                 line-height: 1.25 !important;
                 display: -webkit-box !important;
@@ -1108,17 +1122,11 @@ class MainActivity : AppCompatActivity() {
                 margin: 4px 0 2px 0 !important;
                 word-break: break-word !important;
             }
-            html.rw-grid-on shreddit-feed shreddit-post [slot="text-body"],
-            html.rw-grid-on shreddit-feed shreddit-post [slot="credit-bar"] shreddit-join-button {
-                display: none !important;
-            }
-            html.rw-grid-on shreddit-feed shreddit-post [slot="credit-bar"] {
-                transform: scale(0.62) !important;
-                transform-origin: left center !important;
-                width: 161% !important;
-                margin-top: -2px !important;
-                margin-bottom: -8px !important;
-                opacity: 0.85 !important;
+            html.rw-grid-on shreddit-feed shreddit-post [slot="action-bar"],
+            html.rw-grid-on shreddit-feed shreddit-post [data-testid="action-row"],
+            html.rw-grid-on shreddit-feed shreddit-post .action-row {
+                order: 4 !important;
+                margin-top: 2px !important;
             }
             html.rw-grid-on shreddit-feed shreddit-post [slot="credit-bar"] faceplate-timeago {
                 display: inline-block !important;
@@ -1150,7 +1158,7 @@ class MainActivity : AppCompatActivity() {
                 --shreddit-header-large-height: 0px !important;
             }
             gallery-carousel, shreddit-gallery {
-                touch-action: pan-y pinch-zoom !important;
+                touch-action: pan-x pan-y pinch-zoom !important;
             }
             shreddit-app-header,
             reddit-header-large,
@@ -1199,33 +1207,6 @@ class MainActivity : AppCompatActivity() {
                     document.documentElement.classList.toggle('rw-grid-on', shouldGrid);
                 }
 
-                function packCard(card) {
-                    if (!card) return;
-                    var rowHeight = 4;
-                    var h = card.getBoundingClientRect().height;
-                    if (h > 0) {
-                        var span = Math.ceil((h + 3) / rowHeight);
-                        var next = 'span ' + span;
-                        if (card.style.gridRowEnd !== next) {
-                            card.style.gridRowEnd = next;
-                        }
-                        card.dataset.rwPacked = '1';
-                    }
-                }
-
-                function packMasonryGrid() {
-                    if (!${if (isGridMode) "true" else "false"}) return;
-                    var path = window.location.pathname || '/';
-                    if (path.indexOf('/user/') === 0 || path.indexOf('/u/') === 0) return;
-                    if (window._packRaf) return;
-                    window._packRaf = requestAnimationFrame(function() {
-                        window._packRaf = null;
-                        var feed = document.querySelector('shreddit-feed');
-                        if (!feed) return;
-                        feed.querySelectorAll('shreddit-post:not([data-rw-packed]), article:not([data-rw-packed])').forEach(packCard);
-                    });
-                }
-
                 function selectFollowingTab() {
                     var path = window.location.pathname || '/';
                     if (path !== '/' && path !== '/best/' && path !== '/best') return;
@@ -1248,72 +1229,28 @@ class MainActivity : AppCompatActivity() {
                     } catch (e) {}
                 }
 
-                function findNavBtn(gallery, isNext) {
-                    var selector = isNext
-                        ? 'button[aria-label*="next" i], button[aria-label*="right" i]'
-                        : 'button[aria-label*="prev" i], button[aria-label*="previous" i], button[aria-label*="left" i], button[aria-label*="back" i]';
-
-                    function search(root) {
-                        if (!root || !root.querySelector) return null;
-                        var btn = root.querySelector(selector);
-                        if (btn) return btn;
-                        var nodes = root.querySelectorAll('*');
-                        for (var i = 0; i < nodes.length; i++) {
-                            if (nodes[i].shadowRoot) {
-                                var found = search(nodes[i].shadowRoot);
-                                if (found) return found;
-                            }
-                        }
-                        return null;
-                    }
-                    return search(gallery.shadowRoot || gallery) || search(gallery);
-                }
-
-                function enableGallerySwipe() {
-                    if (window._gallerySwipeAdded) return;
-                    window._gallerySwipeAdded = true;
-
-                    var startX = 0;
-                    var startY = 0;
-                    var activeGallery = null;
+                // Only disable SwipeRefreshLayout while touching a gallery; let Reddit handle the swipe natively
+                function enableNativeGalleryTouch() {
+                    if (window._galleryTouchAdded) return;
+                    window._galleryTouchAdded = true;
 
                     document.addEventListener('touchstart', function(e) {
-                        if (e.touches.length !== 1) return;
-                        var t = e.touches[0];
-                        startX = t.clientX;
-                        startY = t.clientY;
-
                         var path = e.composedPath ? e.composedPath() : [];
-                        activeGallery = path.find(function(el) {
-                            return el.tagName && (
-                                el.tagName.toLowerCase() === 'gallery-carousel' ||
-                                el.tagName.toLowerCase() === 'shreddit-gallery'
-                            );
-                        }) || null;
-
-                        if (activeGallery) {
+                        var inGallery = path.some(function(el) {
+                            var tag = (el.tagName || '').toLowerCase();
+                            return tag === 'gallery-carousel' || tag === 'shreddit-gallery';
+                        });
+                        if (inGallery) {
                             setSwipeRefresh(false);
                         }
                     }, { passive: true });
 
-                    document.addEventListener('touchend', function(e) {
+                    document.addEventListener('touchend', function() {
                         setSwipeRefresh(true);
-                        if (!activeGallery) return;
-                        var t = e.changedTouches[0];
-                        var dx = t.clientX - startX;
-                        var dy = t.clientY - startY;
-
-                        if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy) * 1.2) {
-                            var isNext = dx < 0;
-                            var btn = findNavBtn(activeGallery, isNext);
-                            if (btn) btn.click();
-                        }
-                        activeGallery = null;
                     }, { passive: true });
 
                     document.addEventListener('touchcancel', function() {
                         setSwipeRefresh(true);
-                        activeGallery = null;
                     }, { passive: true });
                 }
 
@@ -1342,46 +1279,56 @@ class MainActivity : AppCompatActivity() {
                 }
 
                 function getFullResUrl(img, post) {
-                    var src = img.currentSrc || img.src || '';
+                    var src = img ? (img.currentSrc || img.src || '') : '';
 
-                    if (post) {
+                    if (src) {
+                        try {
+                            var u = new URL(src, window.location.href);
+                            if (u.pathname === '/media' && u.searchParams.get('url')) {
+                                return u.searchParams.get('url');
+                            }
+                            if (u.hostname === 'preview.redd.it' && u.pathname.match(/\.(jpe?g|png|gif|webp)$/i)) {
+                                return 'https://i.redd.it' + u.pathname;
+                            }
+                        } catch (err) {}
+                    }
+
+                    if (post && !src) {
                         var contentHref = post.getAttribute('content-href') || '';
                         if (/\.(jpe?g|png|gif|webp)(\?|$)/i.test(contentHref) || contentHref.includes('i.redd.it')) {
                             return contentHref;
                         }
                     }
 
-                    try {
-                        var u = new URL(src, window.location.href);
-                        if (u.pathname === '/media' && u.searchParams.get('url')) {
-                            return u.searchParams.get('url');
-                        }
-                        if (u.hostname === 'preview.redd.it' && u.pathname.match(/\.(jpe?g|png|gif|webp)$/i)) {
-                            return 'https://i.redd.it' + u.pathname;
-                        }
-                    } catch (err) {}
-
                     return src;
                 }
 
-                function findImgDeep(root) {
-                    if (!root) return null;
-                    if (root.querySelector) {
-                        var direct = root.querySelector('img');
-                        if (direct && (direct.currentSrc || direct.src)) return direct;
-                    }
-                    var children = root.querySelectorAll ? root.querySelectorAll('*') : [];
-                    for (var i = 0; i < children.length; i++) {
-                        var el = children[i];
-                        if (el.shadowRoot) {
-                            var found = findImgDeep(el.shadowRoot);
-                            if (found) return found;
+                function collectImgsDeep(root, out) {
+                    if (!root || !root.querySelectorAll) return;
+                    root.querySelectorAll('img').forEach(function(img) {
+                        if (img.currentSrc || img.src) out.push(img);
+                    });
+                    root.querySelectorAll('*').forEach(function(el) {
+                        if (el.shadowRoot) collectImgsDeep(el.shadowRoot, out);
+                    });
+                }
+
+                function findImgAtPoint(root, x, y) {
+                    var imgs = [];
+                    collectImgsDeep(root, imgs);
+                    for (var i = 0; i < imgs.length; i++) {
+                        var img = imgs[i];
+                        var src = img.currentSrc || img.src || '';
+                        if (src.indexOf('avatar') !== -1 || src.indexOf('communityIcon') !== -1 || src.indexOf('emoji') !== -1) continue;
+                        var r = img.getBoundingClientRect();
+                        if (r.width >= 100 && r.height >= 100 && x >= r.left && x <= r.right && y >= r.top && y <= r.bottom) {
+                            return img;
                         }
                     }
                     return null;
                 }
 
-                function openPostFullResFromEvent(e) {
+                function openPostFullResFromEvent(e, x, y) {
                     if ((window.location.pathname || '').indexOf('/comments/') === -1) return false;
 
                     var path = e.composedPath ? e.composedPath() : [];
@@ -1398,42 +1345,16 @@ class MainActivity : AppCompatActivity() {
                     }) || document.querySelector('shreddit-post');
                     if (!post) return false;
 
-                    var mediaWrap = path.find(function(el) {
-                        var tag = (el.tagName || '').toLowerCase();
-                        if (tag === 'img' || tag === 'zoomable-img' || tag === 'shreddit-media-lightbox-listener' || tag === 'gallery-carousel' || tag === 'shreddit-gallery') {
-                            return true;
-                        }
-                        if (el.getAttribute) {
-                            var slot = el.getAttribute('slot');
-                            if (slot === 'post-media-container' || slot === 'thumbnail') return true;
-                        }
-                        return false;
-                    });
-                    if (!mediaWrap) return false;
+                    var img = findImgAtPoint(post, x, y);
+                    if (!img) return false;
 
-                    var img = (mediaWrap.tagName && mediaWrap.tagName.toLowerCase() === 'img')
-                        ? mediaWrap
-                        : (findImgDeep(mediaWrap) || findImgDeep(mediaWrap.shadowRoot) || findImgDeep(post));
-
-                    var fullRes = '';
-                    if (img) {
-                        var src = img.currentSrc || img.src || '';
-                        if (src.indexOf('avatar') === -1 && src.indexOf('communityIcon') === -1 && src.indexOf('emoji') === -1) {
-                            fullRes = getFullResUrl(img, post);
-                        }
-                    }
-                    if (!fullRes) {
-                        var contentHref = post.getAttribute('content-href') || '';
-                        if (/\.(jpe?g|png|gif|webp)(\?|$)/i.test(contentHref) || contentHref.indexOf('i.redd.it') !== -1) {
-                            fullRes = contentHref;
-                        }
-                    }
+                    var fullRes = getFullResUrl(img, post);
                     if (!fullRes || fullRes.indexOf('http') !== 0) return false;
 
                     e.preventDefault();
                     e.stopPropagation();
                     e.stopImmediatePropagation();
-                    window.location.href = fullRes;
+                    window.location.assign(fullRes);
                     return true;
                 }
 
@@ -1482,7 +1403,7 @@ class MainActivity : AppCompatActivity() {
                     window._postImgZoomAdded = true;
 
                     document.addEventListener('click', function(e) {
-                        openPostFullResFromEvent(e);
+                        openPostFullResFromEvent(e, e.clientX, e.clientY);
                     }, true);
 
                     var tapX = 0;
@@ -1496,10 +1417,10 @@ class MainActivity : AppCompatActivity() {
 
                     document.addEventListener('touchend', function(e) {
                         if (e.changedTouches.length !== 1) return;
-                        var dx = Math.abs(e.changedTouches[0].clientX - tapX);
-                        var dy = Math.abs(e.changedTouches[0].clientY - tapY);
-                        if (dx < 12 && dy < 12) {
-                            openPostFullResFromEvent(e);
+                        var endX = e.changedTouches[0].clientX;
+                        var endY = e.changedTouches[0].clientY;
+                        if (Math.abs(endX - tapX) < 12 && Math.abs(endY - tapY) < 12) {
+                            openPostFullResFromEvent(e, endX, endY);
                         }
                     }, true);
                 }
@@ -1518,19 +1439,19 @@ class MainActivity : AppCompatActivity() {
                                 [slot="action-bar"],
                                 div:has(> button[aria-label*="upvote"]),
                                 div:has(> faceplate-number) {
-                                    transform: scale(0.5) !important;
+                                    transform: scale(0.55) !important;
                                     transform-origin: left center !important;
-                                    margin-top: -6px !important;
-                                    margin-bottom: -10px !important;
+                                    margin-top: -4px !important;
+                                    margin-bottom: -8px !important;
                                 }
                             `;
                             post.shadowRoot.appendChild(s);
                         }
                         post.querySelectorAll('[data-testid="action-row"], .action-row, [slot="action-bar"]').forEach(function(bar) {
-                            bar.style.setProperty('transform', 'scale(0.5)', 'important');
+                            bar.style.setProperty('transform', 'scale(0.55)', 'important');
                             bar.style.setProperty('transform-origin', 'left center', 'important');
-                            bar.style.setProperty('margin-top', '-6px', 'important');
-                            bar.style.setProperty('margin-bottom', '-10px', 'important');
+                            bar.style.setProperty('margin-top', '-4px', 'important');
+                            bar.style.setProperty('margin-bottom', '-8px', 'important');
                         });
                     });
                 }
@@ -1566,22 +1487,10 @@ class MainActivity : AppCompatActivity() {
 
                     selectFollowingTab();
                     shrinkVoteBars();
-                    packMasonryGrid();
                 }
 
                 try { applyStyle(); } catch (e) {}
-                if (!window._imgPackAdded) {
-                    window._imgPackAdded = true;
-                    document.addEventListener('load', function(e) {
-                        if (e.target && e.target.tagName === 'IMG') {
-                            var card = e.target.closest('shreddit-post, article');
-                            if (card && !card.dataset.rwPacked) {
-                                requestAnimationFrame(function() { packCard(card); });
-                            }
-                        }
-                    }, true);
-                }
-                try { enableGallerySwipe(); } catch (e) {}
+                try { enableNativeGalleryTouch(); } catch (e) {}
                 try { interceptGridImageClicks(); } catch (e) {}
                 try { interceptPostImageZoom(); } catch (e) {}
                 try { cleanSafe(); } catch (e) {}
