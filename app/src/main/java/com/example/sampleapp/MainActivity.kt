@@ -145,7 +145,6 @@ class MainActivity : AppCompatActivity() {
         val currentNorm = normalizeUrlForHistory(list.getItemAtIndex(currentIdx)?.url)
         var targetIdx = currentIdx - 1
 
-        // Skip duplicate entries of the exact same page (e.g., SPA hash/query updates)
         while (targetIdx >= 0) {
             val candidateUrl = list.getItemAtIndex(targetIdx)?.url
             val candidateNorm = normalizeUrlForHistory(candidateUrl)
@@ -191,7 +190,7 @@ class MainActivity : AppCompatActivity() {
                 webView.reload()
             }
             setOnChildScrollUpCallback { _, _ ->
-                webView.scrollY > 0
+                webView.scrollY > 0 || webView.canScrollVertically(-1)
             }
         }
 
@@ -927,13 +926,11 @@ class MainActivity : AppCompatActivity() {
                     ? Math.abs(bodyTop)
                     : (window.scrollY || 0);
 
-                // 1. Send Escape so native dialogs & Reddit web components run their own cleanup
                 try {
                     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', keyCode: 27, bubbles: true, cancelable: true }));
                     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', keyCode: 27, bubbles: true, cancelable: true }));
                 } catch (e) {}
 
-                // 2. Smoothly override any !important scroll locks without forcing position: static / overflow-x: hidden
                 var s = document.getElementById('rw-scroll-unlock');
                 if (!s && document.head) {
                     s = document.createElement('style');
@@ -947,7 +944,6 @@ class MainActivity : AppCompatActivity() {
                     document.head.appendChild(s);
                 }
 
-                // 3. Clear lock classes & attributes on root nodes
                 [document.documentElement, document.body, document.querySelector('shreddit-app')].forEach(function(node) {
                     if (!node || !node.style) return;
                     node.classList.remove('overflow-hidden', 'no-scroll', 'modal-open', 'rpl-bottom-sheet-open');
@@ -959,7 +955,6 @@ class MainActivity : AppCompatActivity() {
                     node.removeAttribute('aria-hidden');
                 });
 
-                // 4. Close dialogs/sheets inside Shadow DOM before falling back to display: none
                 function nukeInRoot(root) {
                     if (!root || !root.querySelectorAll) return;
 
@@ -1038,6 +1033,7 @@ class MainActivity : AppCompatActivity() {
                 padding: 0 3px 3px 3px !important;
                 margin-top: 0px !important;
                 align-items: start !important;
+                overflow-anchor: none !important;
             }
             html.rw-grid-on shreddit-feed > faceplate-batch {
                 display: contents !important;
@@ -1046,9 +1042,6 @@ class MainActivity : AppCompatActivity() {
             html.rw-grid-on shreddit-feed > hr,
             html.rw-grid-on shreddit-feed > shreddit-ad-post,
             html.rw-grid-on shreddit-feed > shreddit-async-loader {
-                display: none !important;
-            }
-            html.rw-grid-on shreddit-feed > faceplate-partial:not(:last-of-type) {
                 display: none !important;
             }
             html.rw-grid-on shreddit-feed > article,
@@ -1139,6 +1132,9 @@ class MainActivity : AppCompatActivity() {
                 --shreddit-header-height: 0px !important;
                 --shreddit-header-large-height: 0px !important;
             }
+            gallery-carousel, shreddit-gallery {
+                touch-action: pan-y pinch-zoom !important;
+            }
             shreddit-app-header,
             reddit-header-large,
             reddit-header-small,
@@ -1196,6 +1192,7 @@ class MainActivity : AppCompatActivity() {
                         if (card.style.gridRowEnd !== next) {
                             card.style.gridRowEnd = next;
                         }
+                        card.dataset.rwPacked = '1';
                     }
                 }
 
@@ -1208,7 +1205,7 @@ class MainActivity : AppCompatActivity() {
                         window._packRaf = null;
                         var feed = document.querySelector('shreddit-feed');
                         if (!feed) return;
-                        feed.querySelectorAll('shreddit-post, article').forEach(packCard);
+                        feed.querySelectorAll('shreddit-post:not([data-rw-packed]), article:not([data-rw-packed])').forEach(packCard);
                     });
                 }
 
@@ -1225,8 +1222,15 @@ class MainActivity : AppCompatActivity() {
                     var saved = parseInt(sessionStorage.getItem(key) || '0', 10);
                     if (saved > 50) {
                         window._scrollRestored = true;
+                        var cancelled = false;
+                        var cancel = function() { cancelled = true; };
+                        window.addEventListener('touchstart', cancel, { once: true, passive: true });
                         var tries = 0;
                         var interval = setInterval(function() {
+                            if (cancelled) {
+                                clearInterval(interval);
+                                return;
+                            }
                             tries++;
                             packMasonryGrid();
                             if (document.body.scrollHeight >= saved || tries > 15) {
@@ -1257,12 +1261,40 @@ class MainActivity : AppCompatActivity() {
 
                     var startX = 0;
                     var startY = 0;
+                    var currentDx = 0;
                     var activeGallery = null;
+                    var isHorizontal = null;
+                    var trackEl = null;
+
+                    function findNavBtn(gallery, isNext) {
+                        var selector = isNext
+                            ? 'button[aria-label*="next" i], button[aria-label*="right" i]'
+                            : 'button[aria-label*="prev" i], button[aria-label*="previous" i], button[aria-label*="left" i], button[aria-label*="back" i]';
+
+                        function search(root) {
+                            if (!root || !root.querySelector) return null;
+                            var btn = root.querySelector(selector);
+                            if (btn) return btn;
+                            var nodes = root.querySelectorAll('*');
+                            for (var i = 0; i < nodes.length; i++) {
+                                if (nodes[i].shadowRoot) {
+                                    var found = search(nodes[i].shadowRoot);
+                                    if (found) return found;
+                                }
+                            }
+                            return null;
+                        }
+                        return search(gallery.shadowRoot || gallery) || search(gallery);
+                    }
 
                     document.addEventListener('touchstart', function(e) {
+                        if (e.touches.length !== 1) return;
                         var t = e.touches[0];
                         startX = t.clientX;
                         startY = t.clientY;
+                        currentDx = 0;
+                        isHorizontal = null;
+
                         var path = e.composedPath ? e.composedPath() : [];
                         activeGallery = path.find(function(el) {
                             return el.tagName && (
@@ -1271,34 +1303,56 @@ class MainActivity : AppCompatActivity() {
                                 (el.getAttribute && el.getAttribute('slot') === 'post-media-container')
                             );
                         }) || null;
+
+                        if (activeGallery) {
+                            trackEl = activeGallery.querySelector('img, ul, [slot="page-1"], [slot="post-media-container"]') || activeGallery;
+                            trackEl.style.transition = 'none';
+                        }
                     }, { passive: true });
 
-                    document.addEventListener('touchend', function(e) {
-                        if (!activeGallery) return;
-                        var t = e.changedTouches[0];
+                    document.addEventListener('touchmove', function(e) {
+                        if (!activeGallery || e.touches.length !== 1) return;
+                        var t = e.touches[0];
                         var dx = t.clientX - startX;
                         var dy = t.clientY - startY;
 
-                        if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy) * 1.5) {
-                            var isNext = dx < 0;
-                            var selector = isNext
-                                ? 'button[aria-label*="next" i], button[aria-label*="right" i]'
-                                : 'button[aria-label*="prev" i], button[aria-label*="previous" i], button[aria-label*="left" i], button[aria-label*="back" i]';
-
-                            var root = activeGallery.shadowRoot || activeGallery;
-                            var btn = root.querySelector(selector);
-
-                            if (!btn && activeGallery.querySelector) {
-                                var inner = activeGallery.querySelector('gallery-carousel, shreddit-gallery');
-                                if (inner) {
-                                    var innerRoot = inner.shadowRoot || inner;
-                                    btn = innerRoot.querySelector(selector);
-                                }
+                        if (isHorizontal === null) {
+                            if (Math.abs(dx) > 10 || Math.abs(dy) > 10) {
+                                isHorizontal = Math.abs(dx) > Math.abs(dy) * 1.2;
                             }
+                        }
 
+                        if (isHorizontal) {
+                            currentDx = dx;
+                            if (trackEl) {
+                                trackEl.style.transform = 'translate3d(' + (dx * 0.45) + 'px, 0, 0)';
+                            }
+                            if (e.cancelable) e.preventDefault();
+                        }
+                    }, { passive: false });
+
+                    document.addEventListener('touchend', function() {
+                        if (!activeGallery) return;
+
+                        var gallery = activeGallery;
+                        var dx = currentDx;
+                        var wasHorizontal = isHorizontal;
+
+                        if (trackEl) {
+                            trackEl.style.transition = 'transform 180ms ease-out';
+                            trackEl.style.transform = 'translate3d(0, 0, 0)';
+                        }
+
+                        if (wasHorizontal && Math.abs(dx) > 45) {
+                            var isNext = dx < 0;
+                            var btn = findNavBtn(gallery, isNext);
                             if (btn) btn.click();
                         }
+
                         activeGallery = null;
+                        trackEl = null;
+                        isHorizontal = null;
+                        currentDx = 0;
                     }, { passive: true });
                 }
 
@@ -1347,6 +1401,23 @@ class MainActivity : AppCompatActivity() {
                     } catch (err) {}
 
                     return src;
+                }
+
+                function findImgDeep(root) {
+                    if (!root) return null;
+                    if (root.querySelector) {
+                        var direct = root.querySelector('img');
+                        if (direct && (direct.currentSrc || direct.src)) return direct;
+                    }
+                    var children = root.querySelectorAll ? root.querySelectorAll('*') : [];
+                    for (var i = 0; i < children.length; i++) {
+                        var el = children[i];
+                        if (el.shadowRoot) {
+                            var found = findImgDeep(el.shadowRoot);
+                            if (found) return found;
+                        }
+                    }
+                    return null;
                 }
 
                 function interceptGridImageClicks() {
@@ -1401,34 +1472,48 @@ class MainActivity : AppCompatActivity() {
                         var path = e.composedPath ? e.composedPath() : [];
                         if (path.some(isRealControl)) return;
 
-                        var post = document.querySelector('shreddit-post');
-                        var img = path.find(function(el) {
-                            return el.tagName && el.tagName.toLowerCase() === 'img';
+                        var inCommentsOrActions = path.some(function(el) {
+                            var tag = (el.tagName || '').toLowerCase();
+                            return tag === 'shreddit-comment-tree' || tag === 'shreddit-comment' || tag === 'shreddit-comments-page-tools';
                         });
+                        if (inCommentsOrActions) return;
 
-                        if (!img) {
-                            var mediaWrap = path.find(function(el) {
-                                var tag = (el.tagName || '').toLowerCase();
-                                return tag === 'zoomable-img' ||
-                                    tag === 'shreddit-media-lightbox-listener' ||
-                                    (el.getAttribute && el.getAttribute('slot') === 'post-media-container');
-                            });
-                            if (mediaWrap) {
-                                var root = mediaWrap.shadowRoot || mediaWrap;
-                                img = root.querySelector ? root.querySelector('img') : null;
+                        var post = path.find(function(el) {
+                            return el.tagName && el.tagName.toLowerCase() === 'shreddit-post';
+                        }) || document.querySelector('shreddit-post');
+                        if (!post) return;
+
+                        var mediaWrap = path.find(function(el) {
+                            var tag = (el.tagName || '').toLowerCase();
+                            if (tag === 'img' || tag === 'zoomable-img' || tag === 'shreddit-media-lightbox-listener' || tag === 'gallery-carousel' || tag === 'shreddit-gallery') {
+                                return true;
+                            }
+                            if (el.getAttribute) {
+                                var slot = el.getAttribute('slot');
+                                if (slot === 'post-media-container' || slot === 'thumbnail') return true;
+                            }
+                            return false;
+                        });
+                        if (!mediaWrap) return;
+
+                        var img = (mediaWrap.tagName && mediaWrap.tagName.toLowerCase() === 'img')
+                            ? mediaWrap
+                            : (findImgDeep(mediaWrap) || findImgDeep(mediaWrap.shadowRoot) || findImgDeep(post));
+
+                        var fullRes = '';
+                        if (img) {
+                            var src = img.currentSrc || img.src || '';
+                            if (src.indexOf('avatar') === -1 && src.indexOf('communityIcon') === -1 && src.indexOf('emoji') === -1) {
+                                fullRes = getFullResUrl(img, post);
                             }
                         }
-                        if (!img) return;
-
-                        var src = img.currentSrc || img.src || '';
-                        if (!src || src.indexOf('http') !== 0) return;
-                        if (src.indexOf('avatar') !== -1 || src.indexOf('communityIcon') !== -1 || src.indexOf('emoji') !== -1) return;
-
-                        var rect = img.getBoundingClientRect();
-                        if (rect.width < 100 || rect.height < 100) return;
-
-                        var fullRes = getFullResUrl(img, post);
-                        if (!fullRes) return;
+                        if (!fullRes) {
+                            var contentHref = post.getAttribute('content-href') || '';
+                            if (/\.(jpe?g|png|gif|webp)(\?|$)/i.test(contentHref) || contentHref.indexOf('i.redd.it') !== -1) {
+                                fullRes = contentHref;
+                            }
+                        }
+                        if (!fullRes || fullRes.indexOf('http') !== 0) return;
 
                         e.preventDefault();
                         e.stopPropagation();
