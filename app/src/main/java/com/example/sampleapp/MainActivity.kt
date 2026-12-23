@@ -411,7 +411,7 @@ class MainActivity : AppCompatActivity() {
             currentAccount = targetAccount
             runOnUiThread {
                 acctBtn.text = "Acct $currentAccount"
-                Toast.makeText(this, "Switched to Account $currentAccount", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, "Switched to Account $targetAccount", Toast.LENGTH_SHORT).show()
                 if (savedTargetCookies.isEmpty()) {
                     webView.loadUrl("https://www.reddit.com/login/")
                 } else {
@@ -471,7 +471,9 @@ class MainActivity : AppCompatActivity() {
             shreddit-feed {
                 display: grid !important;
                 grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
-                gap: 6px !important;
+                grid-auto-rows: 10px !important;
+                column-gap: 6px !important;
+                row-gap: 0px !important;
                 padding: 4px !important;
                 align-items: start !important;
             }
@@ -492,7 +494,7 @@ class MainActivity : AppCompatActivity() {
                 box-sizing: border-box !important;
                 border-radius: 8px !important;
                 border: 1px solid #243036 !important;
-                margin: 0 !important;
+                margin: 0 0 6px 0 !important;
                 padding: 4px !important;
                 background: #131b1e !important;
                 overflow: hidden !important;
@@ -581,6 +583,24 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
 
+                function packMasonryGrid() {
+                    if (!${if (isGridMode) "true" else "false"}) return;
+                    var feed = document.querySelector('shreddit-feed');
+                    if (!feed) return;
+                    var rowHeight = 10;
+                    var cards = feed.querySelectorAll(':scope > article, :scope > shreddit-post');
+                    cards.forEach(function(card) {
+                        var h = card.getBoundingClientRect().height;
+                        if (h > 0) {
+                            var span = Math.ceil((h + 6) / rowHeight);
+                            var next = 'span ' + span;
+                            if (card.style.gridRowEnd !== next) {
+                                card.style.gridRowEnd = next;
+                            }
+                        }
+                    });
+                }
+
                 function saveScrollForFeed() {
                     var key = 'rw_scroll_' + (window.location.pathname || '/');
                     sessionStorage.setItem(key, String(window.scrollY || 0));
@@ -597,6 +617,7 @@ class MainActivity : AppCompatActivity() {
                         var tries = 0;
                         var interval = setInterval(function() {
                             tries++;
+                            packMasonryGrid();
                             if (document.body.scrollHeight >= saved || tries > 15) {
                                 window.scrollTo(0, saved);
                                 clearInterval(interval);
@@ -756,6 +777,7 @@ class MainActivity : AppCompatActivity() {
 
                     selectFollowingTab();
                     shrinkVoteBars();
+                    packMasonryGrid();
                 }
 
                 applyStyle();
