@@ -764,18 +764,50 @@ class MainActivity : AppCompatActivity() {
     private fun clearStuckOverlays(view: WebView?) {
         val js = """
             (function() {
+                // Save current scroll before touching any fixed-body lock
+                var bodyTop = parseInt(document.body.style.top || '0', 10) || 0;
+                var restoreY = (document.body.style.position === 'fixed' && bodyTop < 0)
+                    ? Math.abs(bodyTop)
+                    : (window.scrollY || 0);
+
+                // 1. Send Escape so native dialogs & Reddit web components run their own cleanup
+                try {
+                    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', keyCode: 27, bubbles: true, cancelable: true }));
+                    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', keyCode: 27, bubbles: true, cancelable: true }));
+                } catch (e) {}
+
+                // 2. Force-override any !important scroll locks from Reddit's CSS
+                var s = document.getElementById('rw-scroll-unlock');
+                if (!s && document.head) {
+                    s = document.createElement('style');
+                    s.id = 'rw-scroll-unlock';
+                    s.textContent =
+                        'html, body, shreddit-app { ' +
+                        '  overflow-y: auto !important; ' +
+                        '  overflow-x: hidden !important; ' +
+                        '  position: static !important; ' +
+                        '  top: auto !important; ' +
+                        '  height: auto !important; ' +
+                        '  touch-action: auto !important; ' +
+                        '  pointer-events: auto !important; ' +
+                        '} ' +
+                        'body.overflow-hidden, html.overflow-hidden { overflow-y: auto !important; }';
+                    document.head.appendChild(s);
+                }
+
+                // 3. Clear lock classes & attributes on root nodes
                 [document.documentElement, document.body, document.querySelector('shreddit-app')].forEach(function(node) {
                     if (!node || !node.style) return;
+                    node.classList.remove('overflow-hidden', 'no-scroll', 'modal-open', 'rpl-bottom-sheet-open');
+                    node.style.removeProperty('top');
                     node.style.removeProperty('overflow');
                     node.style.removeProperty('overflow-y');
                     node.style.removeProperty('position');
-                    node.style.removeProperty('top');
-                    node.style.removeProperty('touch-action');
-                    node.style.setProperty('pointer-events', 'auto', 'important');
                     node.removeAttribute('inert');
                     node.removeAttribute('aria-hidden');
                 });
 
+                // 4. Close dialogs/sheets inside Shadow DOM before falling back to display: none
                 function nukeInRoot(root) {
                     if (!root || !root.querySelectorAll) return;
 
@@ -785,6 +817,13 @@ class MainActivity : AppCompatActivity() {
 
                     root.querySelectorAll('dialog[open]').forEach(function(d) {
                         try { d.close(); } catch (e) { d.removeAttribute('open'); }
+                    });
+
+                    root.querySelectorAll('button[aria-label*="close" i], button[aria-label*="dismiss" i]').forEach(function(btn) {
+                        var r = btn.getBoundingClientRect();
+                        if (r.width > 0 && r.height > 0 && btn.closest('shreddit-overlay-display, dialog, [role="dialog"], xpromo-bottom-bar, auth-flow-modal')) {
+                            try { btn.click(); } catch (e) {}
+                        }
                     });
 
                     root.querySelectorAll(
@@ -798,6 +837,7 @@ class MainActivity : AppCompatActivity() {
                     });
 
                     var vh = window.innerHeight || 800;
+                    var vw = window.innerWidth || 400;
                     root.querySelectorAll('*').forEach(function(el) {
                         var tag = (el.tagName || '').toLowerCase();
                         if (tag === 'html' || tag === 'body' || tag === 'main' ||
@@ -811,7 +851,9 @@ class MainActivity : AppCompatActivity() {
                         if (cs.position === 'fixed') {
                             var r = el.getBoundingClientRect();
                             var z = parseInt(cs.zIndex, 10) || 0;
-                            if (r.bottom >= vh - 20 && r.height >= vh * 0.25 && r.width >= window.innerWidth * 0.7 && z >= 1) {
+                            var coversBottom = (r.bottom >= vh - 20 && r.height >= vh * 0.25 && r.width >= vw * 0.7);
+                            var coversScreen = (r.width >= vw * 0.8 && r.height >= vh * 0.8);
+                            if ((coversBottom || coversScreen) && z >= 1) {
                                 el.style.setProperty('display', 'none', 'important');
                                 el.style.setProperty('pointer-events', 'none', 'important');
                             }
@@ -823,6 +865,10 @@ class MainActivity : AppCompatActivity() {
                 }
 
                 nukeInRoot(document);
+
+                if (restoreY > 0) {
+                    setTimeout(function() { window.scrollTo(0, restoreY); }, 50);
+                }
             })();
         """.trimIndent()
         view?.evaluateJavascript(js, null)
