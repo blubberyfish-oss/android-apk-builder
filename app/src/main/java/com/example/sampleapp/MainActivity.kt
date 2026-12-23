@@ -469,10 +469,11 @@ class MainActivity : AppCompatActivity() {
         val gridCss = if (isGridMode) {
             """
             shreddit-feed {
-                display: block !important;
-                column-count: 2 !important;
-                column-gap: 6px !important;
+                display: grid !important;
+                grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+                gap: 6px !important;
                 padding: 4px !important;
+                align-items: start !important;
             }
             shreddit-feed > hr,
             shreddit-feed > shreddit-ad-post,
@@ -486,24 +487,34 @@ class MainActivity : AppCompatActivity() {
             shreddit-feed > shreddit-post {
                 display: flex !important;
                 flex-direction: column !important;
-                break-inside: avoid !important;
-                -webkit-column-break-inside: avoid !important;
+                min-width: 0 !important;
                 width: 100% !important;
                 box-sizing: border-box !important;
                 border-radius: 8px !important;
-                margin: 0 0 6px 0 !important;
+                border: 1px solid #243036 !important;
+                margin: 0 !important;
                 padding: 4px !important;
                 background: #131b1e !important;
+                overflow: hidden !important;
+                position: relative !important;
             }
             shreddit-feed shreddit-post [slot="post-media-container"],
-            shreddit-feed shreddit-post [slot="thumbnail"],
-            shreddit-feed shreddit-post img,
-            shreddit-feed shreddit-post video {
+            shreddit-feed shreddit-post shreddit-blurred-container,
+            shreddit-feed shreddit-post [slot="thumbnail"] {
                 order: -1 !important;
                 width: 100% !important;
-                max-height: 150px !important;
+                max-height: 165px !important;
+                overflow: hidden !important;
+                border-radius: 6px !important;
+                display: block !important;
+            }
+            shreddit-feed shreddit-post img,
+            shreddit-feed shreddit-post video {
+                width: 100% !important;
+                max-height: 165px !important;
                 object-fit: cover !important;
                 border-radius: 6px !important;
+                display: block !important;
             }
             shreddit-feed shreddit-post [slot="title"],
             shreddit-feed shreddit-post h1,
@@ -517,6 +528,7 @@ class MainActivity : AppCompatActivity() {
                 -webkit-box-orient: vertical !important;
                 overflow: hidden !important;
                 margin: 4px 0 2px 0 !important;
+                word-break: break-word !important;
             }
             shreddit-feed shreddit-post [slot="text-body"],
             shreddit-feed shreddit-post [slot="credit-bar"] shreddit-join-button {
@@ -566,6 +578,30 @@ class MainActivity : AppCompatActivity() {
                     }
                     if (style && style.textContent !== cssText) {
                         style.textContent = cssText;
+                    }
+                }
+
+                function saveScrollForFeed() {
+                    var key = 'rw_scroll_' + (window.location.pathname || '/');
+                    sessionStorage.setItem(key, String(window.scrollY || 0));
+                }
+
+                function restoreScrollIfNeeded() {
+                    if (window._scrollRestored) return;
+                    var path = window.location.pathname || '/';
+                    if (path.indexOf('/comments/') !== -1) return;
+                    var key = 'rw_scroll_' + path;
+                    var saved = parseInt(sessionStorage.getItem(key) || '0', 10);
+                    if (saved > 50) {
+                        window._scrollRestored = true;
+                        var tries = 0;
+                        var interval = setInterval(function() {
+                            tries++;
+                            if (document.body.scrollHeight >= saved || tries > 15) {
+                                window.scrollTo(0, saved);
+                                clearInterval(interval);
+                            }
+                        }, 150);
                     }
                 }
 
@@ -639,13 +675,20 @@ class MainActivity : AppCompatActivity() {
                     window._gridClickAdded = true;
 
                     document.addEventListener('click', function(e) {
-                        if (!${if (isGridMode) "true" else "false"}) return;
                         var path = e.composedPath ? e.composedPath() : [];
                         var inFeed = path.some(function(el) {
                             return el.tagName && el.tagName.toLowerCase() === 'shreddit-feed';
                         });
                         if (!inFeed) return;
 
+                        var post = path.find(function(el) {
+                            return el.tagName && el.tagName.toLowerCase() === 'shreddit-post';
+                        });
+                        if (!post) return;
+
+                        saveScrollForFeed();
+
+                        if (!${if (isGridMode) "true" else "false"}) return;
                         var media = path.find(function(el) {
                             return el.getAttribute && (
                                 el.getAttribute('slot') === 'post-media-container' ||
@@ -653,11 +696,6 @@ class MainActivity : AppCompatActivity() {
                             );
                         });
                         if (!media) return;
-
-                        var post = path.find(function(el) {
-                            return el.tagName && el.tagName.toLowerCase() === 'shreddit-post';
-                        });
-                        if (!post) return;
 
                         var permalink = post.getAttribute('permalink');
                         if (permalink) {
@@ -723,6 +761,7 @@ class MainActivity : AppCompatActivity() {
                 applyStyle();
                 enableGallerySwipe();
                 interceptGridImageClicks();
+                restoreScrollIfNeeded();
                 cleanSafe();
 
                 if (!window._redditSafeObserver) {
