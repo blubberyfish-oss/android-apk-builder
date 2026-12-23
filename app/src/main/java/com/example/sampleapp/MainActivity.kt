@@ -1517,6 +1517,8 @@ class MainActivity : AppCompatActivity() {
                                 }
                                 div.flex {
                                     order: 3 !important;
+                                    flex-direction: column !important;
+                                    align-items: stretch !important;
                                 }
                                 slot[name="title"] {
                                     order: 3 !important;
