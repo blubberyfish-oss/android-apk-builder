@@ -46,26 +46,20 @@ class MainActivity : AppCompatActivity() {
     private lateinit var acctBtn: Button
     private var isGridMode = true
 
+    private val baseHost = "https://old.reddit.com"
+
     private val prefs by lazy { getSharedPreferences("reddit_wrap_accounts", Context.MODE_PRIVATE) }
     private var currentAccount: Int
         get() = prefs.getInt("active_account", 1)
         set(value) = prefs.edit().putInt("active_account", value).apply()
 
-    // Default raw Gist URL (you can also override this anytime in Acct -> Set Gist JS URL)
+    // Raw Gist URL (you can also override this anytime in Acct -> Edit Gist JS URL)
     private var gistJsUrl: String
         get() = prefs.getString("gist_js_url", "") ?: ""
         set(value) = prefs.edit().putString("gist_js_url", value.trim()).apply()
 
     @Volatile
     private var cachedRemoteJs: String? = null
-
-    private val blockedDesktopCookies = listOf(
-        "mweb-no-redirect",
-        "desktop_site",
-        "reddit_desktop",
-        "no_mweb",
-        "redesign_optout"
-    )
 
     inner class AndroidBridge {
         @JavascriptInterface
@@ -82,7 +76,7 @@ class MainActivity : AppCompatActivity() {
             runOnUiThread {
                 val cb = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                 cb.setPrimaryClip(ClipData.newPlainText("RedditDOM", text))
-                Toast.makeText(this@MainActivity, "DOM copied (${text.length} chars) — paste it in chat", Toast.LENGTH_LONG).show()
+                Toast.makeText(this@MainActivity, "DOM copied (${text.length} chars)", Toast.LENGTH_LONG).show()
             }
         }
 
@@ -137,59 +131,24 @@ class MainActivity : AppCompatActivity() {
         val js = """
             (function() {
                 try {
+                    var posts = document.querySelectorAll('#siteTable > .thing.link');
                     var info = {
                         url: window.location.href,
                         scrollY: window.scrollY,
-                        gridOn: document.documentElement.classList.contains('rw-grid-on'),
-                        postCount: document.querySelectorAll('shreddit-post').length
+                        gridOn: document.documentElement.classList.contains('rw-old-grid'),
+                        postCount: posts.length
                     };
-
-                    var post = document.querySelector('shreddit-post');
-                    if (post) {
-                        info.postAttrs = {};
-                        ['id', 'permalink', 'content-href', 'post-type', 'subreddit-prefixed-name'].forEach(function(a) {
-                            info.postAttrs[a] = post.getAttribute(a);
-                        });
-
-                        info.lightChildren = Array.from(post.children).map(function(el) {
-                            return el.tagName.toLowerCase() +
-                                (el.getAttribute('slot') ? '[slot="' + el.getAttribute('slot') + '"]' : '') +
-                                (el.id ? '#' + el.id : '');
-                        });
-
-                        if (post.shadowRoot) {
-                            info.shadowChildren = Array.from(post.shadowRoot.children).map(function(el) {
-                                return el.tagName.toLowerCase() +
-                                    (el.className && typeof el.className === 'string' ? '.' + el.className.trim().split(/\s+/).slice(0, 3).join('.') : '') +
-                                    (el.getAttribute('name') ? '[name="' + el.getAttribute('name') + '"]' : '');
-                            });
-                        } else {
-                            info.shadowChildren = 'NO_SHADOW_ROOT';
-                        }
-
-                        var imgs = [];
-                        function scanImgs(root) {
-                            if (!root || !root.querySelectorAll) return;
-                            root.querySelectorAll('img').forEach(function(img) {
-                                var r = img.getBoundingClientRect();
-                                imgs.push({
-                                    src: (img.currentSrc || img.src || '').slice(0, 120),
-                                    w: Math.round(r.width),
-                                    h: Math.round(r.height),
-                                    top: Math.round(r.top)
-                                });
-                            });
-                            root.querySelectorAll('*').forEach(function(el) {
-                                if (el.shadowRoot) scanImgs(el.shadowRoot);
-                            });
-                        }
-                        scanImgs(post);
-                        info.images = imgs.slice(0, 6);
-                        info.hasGallery = !!post.querySelector('gallery-carousel, shreddit-gallery');
-                    } else {
-                        info.error = 'NO shreddit-post found';
+                    if (posts.length > 0) {
+                        var p = posts[0];
+                        info.firstPost = {
+                            id: p.getAttribute('data-fullname'),
+                            subreddit: p.getAttribute('data-subreddit'),
+                            domain: p.getAttribute('data-domain'),
+                            dataUrl: (p.getAttribute('data-url') || '').slice(0, 120),
+                            permalink: p.getAttribute('data-permalink'),
+                            thumbSrc: (p.querySelector('a.thumbnail img') || {}).src || null
+                        };
                     }
-
                     window.AndroidBridge.copyDomDump(JSON.stringify(info, null, 2));
                 } catch (err) {
                     window.AndroidBridge.copyDomDump('DUMP_ERROR: ' + (err && err.stack ? err.stack : err));
@@ -208,31 +167,28 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun saveCurrentSort(url: String?, sortSuffix: String) {
-        val key = getSortPrefKey(url)
-        prefs.edit().putString(key, sortSuffix).apply()
+        prefs.edit().putString(getSortPrefKey(url), sortSuffix).apply()
     }
 
     private fun getHomeSortUrl(): String {
-        val saved = prefs.getString("sort_home", "best/") ?: "best/"
-        return "https://www.reddit.com/$saved"
+        val saved = prefs.getString("sort_home", "hot/") ?: "hot/"
+        return "$baseHost/$saved"
     }
 
     private fun getSubredditSortUrl(subreddit: String): String {
         val saved = prefs.getString("sort_sub_${subreddit.lowercase()}", "") ?: ""
         return if (saved.isNotEmpty()) {
-            "https://www.reddit.com/r/$subreddit/$saved"
+            "$baseHost/r/$subreddit/$saved"
         } else {
-            // Default /r/all to /hot/ so Reddit doesn't redirect logged-in users to home
-            if (subreddit.equals("all", true)) "https://www.reddit.com/r/all/hot/"
-            else "https://www.reddit.com/r/$subreddit/"
+            "$baseHost/r/$subreddit/"
         }
     }
 
     private fun sortSuffixToLabel(suffix: String): String {
         return when {
             suffix.startsWith("new") -> "New"
-            suffix.startsWith("top/?t=day") -> "Top·D"
-            suffix.startsWith("top/?t=week") -> "Top·W"
+            suffix.startsWith("top/?t=day") || suffix.startsWith("top/?sort=top&t=day") -> "Top·D"
+            suffix.startsWith("top/?t=week") || suffix.startsWith("top/?sort=top&t=week") -> "Top·W"
             suffix.startsWith("rising") -> "Rising"
             suffix.startsWith("hot") -> "Hot"
             suffix.startsWith("best") -> "Best"
@@ -258,7 +214,7 @@ class MainActivity : AppCompatActivity() {
                 sortSuffixToLabel(saved)
             }
             else -> {
-                val saved = prefs.getString("sort_home", "best/") ?: "best/"
+                val saved = prefs.getString("sort_home", "hot/") ?: "hot/"
                 sortSuffixToLabel(saved)
             }
         }
@@ -287,10 +243,7 @@ class MainActivity : AppCompatActivity() {
 
         val savedSort = prefs.getString("sort_sub_${sub.lowercase()}", "") ?: ""
         if (savedSort.isNotEmpty()) {
-            view?.loadUrl("https://www.reddit.com/r/$sub/$savedSort")
-            return true
-        } else if (sub.equals("all", true)) {
-            view?.loadUrl("https://www.reddit.com/r/all/hot/")
+            view?.loadUrl("$baseHost/r/$sub/$savedSort")
             return true
         }
         return false
@@ -302,7 +255,6 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun goBackCleanly() {
-        clearStuckOverlays(webView)
         val list = webView.copyBackForwardList()
         val currentIdx = list.currentIndex
         if (currentIdx <= 0) {
@@ -424,11 +376,6 @@ class MainActivity : AppCompatActivity() {
         val backBtn = makeNavButton("Back") {
             goBackCleanly()
         }
-        backBtn.setOnLongClickListener {
-            clearStuckOverlays(webView)
-            Toast.makeText(this, "Cleared overlays", Toast.LENGTH_SHORT).show()
-            true
-        }
 
         val subsBtn = makeNavButton("Subs") {
             showSubsDialog()
@@ -460,8 +407,8 @@ class MainActivity : AppCompatActivity() {
             val subSuffixes = listOf(
                 "hot/",
                 "new/",
-                "top/?t=day",
-                "top/?t=week",
+                "top/?sort=top&t=day",
+                "top/?sort=top&t=week",
                 "rising/"
             )
 
@@ -469,22 +416,20 @@ class MainActivity : AppCompatActivity() {
                 "best/",
                 "hot/",
                 "new/",
-                "top/?t=day",
+                "top/?sort=top&t=day",
                 "r/popular/"
             )
 
             val urls = if (isSubreddit) {
-                subSuffixes.map { "https://www.reddit.com/r/$currentSub/$it" }
+                subSuffixes.map { "$baseHost/r/$currentSub/$it" }
             } else {
-                feedSuffixes.map { "https://www.reddit.com/$it" }
+                feedSuffixes.map { "$baseHost/$it" }
             }
 
             showStyledMenu(
                 if (isSubreddit) "Sort r/$currentSub" else "Sort / Feed",
                 labels
             ) { which ->
-                clearStuckOverlays(webView)
-                clearDesktopCookies(CookieManager.getInstance())
                 val suffix = if (isSubreddit) subSuffixes[which] else feedSuffixes[which]
                 saveCurrentSort(currentUrl, suffix)
                 updateSortButtonLabel(urls[which])
@@ -537,7 +482,6 @@ class MainActivity : AppCompatActivity() {
         val cm = CookieManager.getInstance()
         cm.setAcceptCookie(true)
         cm.setAcceptThirdPartyCookies(webView, true)
-        clearDesktopCookies(cm)
 
         webView.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(
@@ -547,22 +491,21 @@ class MainActivity : AppCompatActivity() {
                 val url = request?.url ?: return false
                 val host = url.host ?: return false
 
-                if (url.path == "/media") {
-                    val rawImg = url.getQueryParameter("url")
-                    if (!rawImg.isNullOrBlank()) {
-                        view?.loadUrl(rawImg)
-                        return true
-                    }
+                // Rewrite www.reddit.com links clicked inside pages to old.reddit.com
+                if (host.equals("www.reddit.com", true) || host.equals("reddit.com", true) || host.equals("new.reddit.com", true)) {
+                    val oldUrl = url.buildUpon().authority("old.reddit.com").build().toString()
+                    view?.loadUrl(oldUrl)
+                    return true
                 }
 
-                if (host.contains("reddit.com")) {
+                if (host.contains("old.reddit.com")) {
                     if (maybeRedirectBareSubreddit(view, url.toString())) {
                         return true
                     }
                     return false
                 }
 
-                if (host.contains("redd.it") || host.contains("redgifs.com")) {
+                if (host.contains("redd.it") || host.contains("redgifs.com") || host.contains("imgur.com")) {
                     return false
                 }
 
@@ -585,17 +528,9 @@ class MainActivity : AppCompatActivity() {
             }
 
             override fun onPageFinished(view: WebView?, url: String?) {
-                if (url != null && url.contains("reddit.com/media?")) {
-                    val rawImg = Uri.parse(url).getQueryParameter("url")
-                    if (!rawImg.isNullOrBlank()) {
-                        view?.loadUrl(rawImg)
-                        return
-                    }
-                }
                 super.onPageFinished(view, url)
                 swipeRefresh.isRefreshing = false
                 swipeRefresh.isEnabled = true
-                clearDesktopCookies(CookieManager.getInstance())
                 saveCookiesForAccount(currentAccount)
                 recordHistoryIfPost(url, view?.title)
                 updateSortButtonLabel(url)
@@ -890,17 +825,9 @@ class MainActivity : AppCompatActivity() {
         ) { which ->
             val url = arr.optJSONObject(which)?.optString("url")
             if (!url.isNullOrEmpty()) {
-                clearStuckOverlays(webView)
                 webView.loadUrl(url)
             }
         }
-    }
-
-    private fun clearDesktopCookies(cm: CookieManager) {
-        blockedDesktopCookies.forEach { name ->
-            cm.setCookie("https://www.reddit.com", "$name=; Max-Age=0; Domain=.reddit.com; Path=/")
-        }
-        cm.flush()
     }
 
     private fun showSearchDialog() {
@@ -910,8 +837,7 @@ class MainActivity : AppCompatActivity() {
             confirmLabel = "Search"
         ) { query ->
             if (query.isNotEmpty()) {
-                clearStuckOverlays(webView)
-                webView.loadUrl("https://www.reddit.com/search/?q=${Uri.encode(query)}")
+                webView.loadUrl("$baseHost/search?q=${Uri.encode(query)}")
             }
         }
     }
@@ -934,7 +860,6 @@ class MainActivity : AppCompatActivity() {
         synced.forEach { menuItems.add("r/$it") }
 
         showStyledMenu("Subreddits (${synced.size} synced)", menuItems) { which ->
-            clearStuckOverlays(webView)
             when (which) {
                 0 -> webView.loadUrl(getHomeSortUrl())
                 1 -> webView.loadUrl(getSubredditSortUrl("popular"))
@@ -944,7 +869,6 @@ class MainActivity : AppCompatActivity() {
                 5 -> showGoToSubredditDialog()
                 else -> {
                     val sub = menuItems[which].removePrefix("r/")
-                    clearDesktopCookies(CookieManager.getInstance())
                     webView.loadUrl(getSubredditSortUrl(sub))
                 }
             }
@@ -956,7 +880,7 @@ class MainActivity : AppCompatActivity() {
         val js = """
             (function() {
                 window._syncedSubsResult = 'PENDING';
-                fetch('https://www.reddit.com/subreddits/mine/subscriber.json?limit=100', {
+                fetch('$baseHost/subreddits/mine/subscriber.json?limit=100', {
                     credentials: 'include',
                     headers: { 'Accept': 'application/json' }
                 })
@@ -1006,7 +930,6 @@ class MainActivity : AppCompatActivity() {
                         set.add(arr.getString(i))
                     }
                     prefs.edit().putStringSet("synced_subs_acct_$currentAccount", set).apply()
-                    clearDesktopCookies(CookieManager.getInstance())
                     Toast.makeText(this, "Synced ${set.size} subreddits!", Toast.LENGTH_SHORT).show()
                     showSubsDialog()
                 } catch (e: Exception) {
@@ -1024,7 +947,6 @@ class MainActivity : AppCompatActivity() {
         ) { raw ->
             val sub = raw.removePrefix("r/").removePrefix("/")
             if (sub.isNotEmpty()) {
-                clearDesktopCookies(CookieManager.getInstance())
                 webView.loadUrl(getSubredditSortUrl(sub))
             }
         }
@@ -1032,7 +954,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun saveCookiesForAccount(accountNum: Int) {
         val cm = CookieManager.getInstance()
-        val cookies = cm.getCookie("https://www.reddit.com") ?: ""
+        val cookies = cm.getCookie(baseHost) ?: ""
         prefs.edit().putString("cookies_acct_$accountNum", cookies).apply()
         cm.flush()
     }
@@ -1051,18 +973,18 @@ class MainActivity : AppCompatActivity() {
             if (savedTargetCookies.isNotEmpty()) {
                 savedTargetCookies.split(";").forEach { cookie ->
                     val trimmed = cookie.trim()
-                    if (trimmed.isNotEmpty() && blockedDesktopCookies.none { trimmed.startsWith("$it=") }) {
-                        cm.setCookie("https://www.reddit.com", "$trimmed; Domain=.reddit.com; Path=/")
+                    if (trimmed.isNotEmpty()) {
+                        cm.setCookie(baseHost, "$trimmed; Domain=.reddit.com; Path=/")
                     }
                 }
             }
-            clearDesktopCookies(cm)
+            cm.flush()
             currentAccount = targetAccount
             runOnUiThread {
                 acctBtn.text = "Acct $currentAccount"
                 Toast.makeText(this, "Switched to Account $targetAccount", Toast.LENGTH_SHORT).show()
                 if (savedTargetCookies.isEmpty()) {
-                    webView.loadUrl("https://www.reddit.com/login/")
+                    webView.loadUrl("$baseHost/login/")
                 } else {
                     webView.loadUrl(getHomeSortUrl())
                 }
@@ -1084,7 +1006,6 @@ class MainActivity : AppCompatActivity() {
             "Login Page (Current Account)"
         )
         showStyledMenu("Accounts & Settings", labels) { which ->
-            clearStuckOverlays(webView)
             when (which) {
                 0 -> switchToAccount(1)
                 1 -> switchToAccount(2)
@@ -1104,8 +1025,8 @@ class MainActivity : AppCompatActivity() {
                 }
                 4 -> showGistUrlDialog()
                 5 -> showHistoryDialog()
-                6 -> webView.loadUrl("https://www.reddit.com/settings/preferences")
-                7 -> webView.loadUrl("https://www.reddit.com/login/")
+                6 -> webView.loadUrl("$baseHost/prefs/")
+                7 -> webView.loadUrl("$baseHost/login/")
             }
         }
     }
@@ -1128,79 +1049,6 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun clearStuckOverlays(view: WebView?) {
-        val js = """
-            (function() {
-                var bodyTop = parseInt(document.body.style.top || '0', 10) || 0;
-                var restoreY = (document.body.style.position === 'fixed' && bodyTop < 0)
-                    ? Math.abs(bodyTop)
-                    : (window.scrollY || 0);
-
-                try {
-                    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', keyCode: 27, bubbles: true, cancelable: true }));
-                    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', keyCode: 27, bubbles: true, cancelable: true }));
-                } catch (e) {}
-
-                var s = document.getElementById('rw-scroll-unlock');
-                if (!s && document.head) {
-                    s = document.createElement('style');
-                    s.id = 'rw-scroll-unlock';
-                    s.textContent =
-                        'html, body { ' +
-                        '  touch-action: pan-y !important; ' +
-                        '  pointer-events: auto !important; ' +
-                        '}';
-                    document.head.appendChild(s);
-                }
-
-                [document.documentElement, document.body, document.querySelector('shreddit-app')].forEach(function(node) {
-                    if (!node || !node.style) return;
-                    node.classList.remove('overflow-hidden', 'no-scroll', 'modal-open', 'rpl-bottom-sheet-open');
-                    node.style.removeProperty('top');
-                    node.style.removeProperty('overflow');
-                    node.style.removeProperty('overflow-y');
-                    node.style.removeProperty('position');
-                    node.removeAttribute('inert');
-                    node.removeAttribute('aria-hidden');
-                });
-
-                function nukeInRoot(root) {
-                    if (!root || !root.querySelectorAll) return;
-
-                    root.querySelectorAll('[inert]').forEach(function(el) {
-                        el.removeAttribute('inert');
-                    });
-
-                    root.querySelectorAll('dialog[open]').forEach(function(d) {
-                        try { d.close(); } catch (e) { d.removeAttribute('open'); }
-                    });
-
-                    root.querySelectorAll('button[aria-label*="close" i], button[aria-label*="dismiss" i]').forEach(function(btn) {
-                        var r = btn.getBoundingClientRect();
-                        if (r.width > 0 && r.height > 0 && btn.closest('shreddit-overlay-display, dialog, [role="dialog"], xpromo-bottom-bar, auth-flow-modal')) {
-                            try { btn.click(); } catch (e) {}
-                        }
-                    });
-
-                    root.querySelectorAll(
-                        '.rpl-bottom-sheet-backdrop, xpromo-bottom-bar, ' +
-                        'shreddit-async-loader[bundlename*="xpromo"], auth-flow-modal'
-                    ).forEach(function(el) {
-                        if (el.querySelector && el.querySelector('shreddit-post, shreddit-feed, shreddit-comment-tree, main')) return;
-                        el.style.setProperty('display', 'none', 'important');
-                        el.style.setProperty('pointer-events', 'none', 'important');
-                    });
-                }
-
-                nukeInRoot(document);
-                if (restoreY > 0) {
-                    setTimeout(function() { window.scrollTo(0, restoreY); }, 50);
-                }
-            })();
-        """.trimIndent()
-        view?.evaluateJavascript(js, null)
-    }
-
     private fun injectBuiltInJs(view: WebView?) {
         val gridFlag = if (isGridMode) "true" else "false"
         val js = """
@@ -1208,9 +1056,8 @@ class MainActivity : AppCompatActivity() {
                 var isGrid = (window.AndroidBridge && window.AndroidBridge.isGridModeEnabled)
                     ? window.AndroidBridge.isGridModeEnabled()
                     : $gridFlag;
-                var path = window.location.pathname || '/';
-                var isProfile = (path.indexOf('/user/') === 0 || path.indexOf('/u/') === 0);
-                document.documentElement.classList.toggle('rw-grid-on', isGrid && !isProfile);
+                var isComments = (window.location.pathname || '').indexOf('/comments/') !== -1;
+                document.documentElement.classList.toggle('rw-old-grid', isGrid && !isComments);
             })();
         """.trimIndent()
         view?.evaluateJavascript(js, null)
