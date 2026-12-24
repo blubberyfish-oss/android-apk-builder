@@ -93,7 +93,6 @@ class MainActivity : AppCompatActivity() {
     private fun fetchAndInjectRemoteJs(view: WebView?, forceRefresh: Boolean = false) {
         val urlStr = gistJsUrl
         if (urlStr.isBlank()) {
-            // No Gist URL set yet — use built-in fallback
             injectBuiltInJs(view)
             return
         }
@@ -105,7 +104,6 @@ class MainActivity : AppCompatActivity() {
 
         thread {
             try {
-                // Bust GitHub/CDN cache when pulling latest edit
                 val sep = if (urlStr.contains("?")) "&" else "?"
                 val conn = URL("$urlStr${sep}_cb=${System.currentTimeMillis()}").openConnection() as HttpURLConnection
                 conn.connectTimeout = 5000
@@ -201,8 +199,22 @@ class MainActivity : AppCompatActivity() {
         webView.evaluateJavascript(js, null)
     }
 
-    private fun saveSubredditSort(subreddit: String, sortSuffix: String) {
-        prefs.edit().putString("sort_sub_${subreddit.lowercase()}", sortSuffix).apply()
+    // --- Sort Persistence Helpers ---
+    private fun getSortPrefKey(url: String?): String {
+        val currentUrl = url ?: ""
+        val subMatch = Regex("reddit\\.com/r/([^/?#]+)").find(currentUrl)
+        val sub = subMatch?.groupValues?.get(1)
+        return if (sub != null) "sort_sub_${sub.lowercase()}" else "sort_home"
+    }
+
+    private fun saveCurrentSort(url: String?, sortSuffix: String) {
+        val key = getSortPrefKey(url)
+        prefs.edit().putString(key, sortSuffix).apply()
+    }
+
+    private fun getHomeSortUrl(): String {
+        val saved = prefs.getString("sort_home", "best/") ?: "best/"
+        return "https://www.reddit.com/$saved"
     }
 
     private fun getSubredditSortUrl(subreddit: String): String {
@@ -210,7 +222,9 @@ class MainActivity : AppCompatActivity() {
         return if (saved.isNotEmpty()) {
             "https://www.reddit.com/r/$subreddit/$saved"
         } else {
-            "https://www.reddit.com/r/$subreddit/"
+            // Default /r/all to /hot/ so Reddit doesn't redirect logged-in users to home
+            if (subreddit.equals("all", true)) "https://www.reddit.com/r/all/hot/"
+            else "https://www.reddit.com/r/$subreddit/"
         }
     }
 
@@ -222,6 +236,7 @@ class MainActivity : AppCompatActivity() {
             suffix.startsWith("rising") -> "Rising"
             suffix.startsWith("hot") -> "Hot"
             suffix.startsWith("best") -> "Best"
+            suffix.startsWith("r/popular") -> "Popular"
             else -> ""
         }
     }
@@ -230,7 +245,6 @@ class MainActivity : AppCompatActivity() {
         val currentUrl = url ?: ""
         val subMatch = Regex("reddit\\.com/r/([^/?#]+)").find(currentUrl)
         val sub = subMatch?.groupValues?.get(1)
-        val isSub = sub != null && !sub.equals("popular", true) && !sub.equals("all", true)
 
         return when {
             currentUrl.contains("/top/") && currentUrl.contains("t=week") -> "Top·W"
@@ -239,11 +253,14 @@ class MainActivity : AppCompatActivity() {
             currentUrl.contains("/rising/") || currentUrl.endsWith("/rising") -> "Rising"
             currentUrl.contains("/hot/") || currentUrl.endsWith("/hot") -> "Hot"
             currentUrl.contains("/best/") || currentUrl.endsWith("/best") -> "Best"
-            isSub -> {
-                val saved = prefs.getString("sort_sub_${sub!!.lowercase()}", "") ?: ""
+            sub != null -> {
+                val saved = prefs.getString("sort_sub_${sub.lowercase()}", "") ?: ""
                 sortSuffixToLabel(saved)
             }
-            else -> ""
+            else -> {
+                val saved = prefs.getString("sort_home", "best/") ?: "best/"
+                sortSuffixToLabel(saved)
+            }
         }
     }
 
@@ -264,7 +281,6 @@ class MainActivity : AppCompatActivity() {
         val path = uri.path ?: ""
         val bareSubMatch = Regex("^/r/([^/?#]+)/?$").find(path) ?: return false
         val sub = bareSubMatch.groupValues[1]
-        if (sub.equals("popular", true) || sub.equals("all", true)) return false
 
         val hasSortQuery = uri.getQueryParameter("t") != null || uri.getQueryParameter("sort") != null
         if (hasSortQuery) return false
@@ -272,6 +288,9 @@ class MainActivity : AppCompatActivity() {
         val savedSort = prefs.getString("sort_sub_${sub.lowercase()}", "") ?: ""
         if (savedSort.isNotEmpty()) {
             view?.loadUrl("https://www.reddit.com/r/$sub/$savedSort")
+            return true
+        } else if (sub.equals("all", true)) {
+            view?.loadUrl("https://www.reddit.com/r/all/hot/")
             return true
         }
         return false
@@ -336,7 +355,6 @@ class MainActivity : AppCompatActivity() {
             )
             addView(webView)
             setOnRefreshListener {
-                // Clear cached Gist JS on pull-to-refresh so edits apply immediately
                 cachedRemoteJs = null
                 webView.reload()
             }
@@ -420,7 +438,7 @@ class MainActivity : AppCompatActivity() {
             val currentUrl = webView.url ?: ""
             val subMatch = Regex("reddit\\.com/r/([^/?#]+)").find(currentUrl)
             val currentSub = subMatch?.groupValues?.get(1)
-            val isSubreddit = currentSub != null && !currentSub.equals("popular", true) && !currentSub.equals("all", true)
+            val isSubreddit = currentSub != null
             val activeLabel = getActiveSortLabel(currentUrl)
 
             val rawLabels = if (isSubreddit) {
@@ -447,16 +465,18 @@ class MainActivity : AppCompatActivity() {
                 "rising/"
             )
 
+            val feedSuffixes = listOf(
+                "best/",
+                "hot/",
+                "new/",
+                "top/?t=day",
+                "r/popular/"
+            )
+
             val urls = if (isSubreddit) {
                 subSuffixes.map { "https://www.reddit.com/r/$currentSub/$it" }
             } else {
-                listOf(
-                    "https://www.reddit.com/best/",
-                    "https://www.reddit.com/hot/",
-                    "https://www.reddit.com/new/",
-                    "https://www.reddit.com/top/?t=day",
-                    "https://www.reddit.com/r/popular/"
-                )
+                feedSuffixes.map { "https://www.reddit.com/$it" }
             }
 
             showStyledMenu(
@@ -465,9 +485,8 @@ class MainActivity : AppCompatActivity() {
             ) { which ->
                 clearStuckOverlays(webView)
                 clearDesktopCookies(CookieManager.getInstance())
-                if (isSubreddit && currentSub != null) {
-                    saveSubredditSort(currentSub, subSuffixes[which])
-                }
+                val suffix = if (isSubreddit) subSuffixes[which] else feedSuffixes[which]
+                saveCurrentSort(currentUrl, suffix)
                 updateSortButtonLabel(urls[which])
                 webView.loadUrl(urls[which])
             }
@@ -584,8 +603,9 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        webView.loadUrl("https://www.reddit.com/best/")
-        updateSortButtonLabel("https://www.reddit.com/best/")
+        val startUrl = getHomeSortUrl()
+        webView.loadUrl(startUrl)
+        updateSortButtonLabel(startUrl)
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
@@ -916,9 +936,9 @@ class MainActivity : AppCompatActivity() {
         showStyledMenu("Subreddits (${synced.size} synced)", menuItems) { which ->
             clearStuckOverlays(webView)
             when (which) {
-                0 -> webView.loadUrl("https://www.reddit.com/best/")
-                1 -> webView.loadUrl("https://www.reddit.com/r/popular/")
-                2 -> webView.loadUrl("https://www.reddit.com/r/all/")
+                0 -> webView.loadUrl(getHomeSortUrl())
+                1 -> webView.loadUrl(getSubredditSortUrl("popular"))
+                2 -> webView.loadUrl(getSubredditSortUrl("all"))
                 3 -> showHistoryDialog()
                 4 -> syncMySubreddits()
                 5 -> showGoToSubredditDialog()
@@ -1044,7 +1064,7 @@ class MainActivity : AppCompatActivity() {
                 if (savedTargetCookies.isEmpty()) {
                     webView.loadUrl("https://www.reddit.com/login/")
                 } else {
-                    webView.loadUrl("https://www.reddit.com/best/")
+                    webView.loadUrl(getHomeSortUrl())
                 }
             }
         }
@@ -1163,9 +1183,8 @@ class MainActivity : AppCompatActivity() {
                     });
 
                     root.querySelectorAll(
-                        'shreddit-overlay-display, .rpl-bottom-sheet-backdrop, xpromo-bottom-bar, ' +
-                        'shreddit-async-loader[bundlename*="xpromo"], auth-flow-modal, ' +
-                        '[data-testid*="overlay"], [data-testid*="backdrop"], [data-testid*="modal"]'
+                        '.rpl-bottom-sheet-backdrop, xpromo-bottom-bar, ' +
+                        'shreddit-async-loader[bundlename*="xpromo"], auth-flow-modal'
                     ).forEach(function(el) {
                         if (el.querySelector && el.querySelector('shreddit-post, shreddit-feed, shreddit-comment-tree, main')) return;
                         el.style.setProperty('display', 'none', 'important');
