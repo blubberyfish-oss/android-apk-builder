@@ -171,14 +171,20 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun getHomeSortUrl(): String {
-        val saved = prefs.getString("sort_home", "hot/") ?: "hot/"
-        return "$baseHost/$saved"
+        val saved = prefs.getString("sort_home", "") ?: ""
+        return if (saved.isBlank() || saved == "hot/" || saved == "best/") {
+            "$baseHost/"
+        } else {
+            "$baseHost/$saved"
+        }
     }
 
     private fun getSubredditSortUrl(subreddit: String): String {
         val saved = prefs.getString("sort_sub_${subreddit.lowercase()}", "") ?: ""
         return if (saved.isNotEmpty()) {
             "$baseHost/r/$subreddit/$saved"
+        } else if (subreddit.equals("all", true)) {
+            "$baseHost/r/all/hot/"
         } else {
             "$baseHost/r/$subreddit/"
         }
@@ -214,7 +220,7 @@ class MainActivity : AppCompatActivity() {
                 sortSuffixToLabel(saved)
             }
             else -> {
-                val saved = prefs.getString("sort_home", "hot/") ?: "hot/"
+                val saved = prefs.getString("sort_home", "") ?: ""
                 sortSuffixToLabel(saved)
             }
         }
@@ -267,7 +273,7 @@ class MainActivity : AppCompatActivity() {
         while (targetIdx >= 0) {
             val candidateUrl = list.getItemAtIndex(targetIdx)?.url
             val candidateNorm = normalizeUrlForHistory(candidateUrl)
-            if (candidateNorm.isNotEmpty() && candidateNorm != currentNorm) {
+            if (candidateNorm.isNotEmpty() && candidateNorm != currentNorm && !candidateNorm.startsWith("chrome-error://")) {
                 break
             }
             targetIdx--
@@ -353,7 +359,7 @@ class MainActivity : AppCompatActivity() {
             )
             return Button(this).apply {
                 text = label
-                textSize = 11f
+                textSize = 11.5f
                 letterSpacing = 0.01f
                 setTextColor(Color.parseColor("#E3ECEF"))
                 background = ripple
@@ -361,7 +367,7 @@ class MainActivity : AppCompatActivity() {
                 isAllCaps = false
                 minHeight = 0
                 minimumHeight = 0
-                setPadding(4, 18, 4, 18)
+                setPadding(6, 18, 6, 18)
                 layoutParams = LinearLayout.LayoutParams(
                     0,
                     ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -441,10 +447,6 @@ class MainActivity : AppCompatActivity() {
             showSearchDialog()
         }
 
-        val dumpBtn = makeNavButton("Dump") {
-            dumpCurrentDom()
-        }
-
         acctBtn = makeNavButton("Acct $currentAccount") {
             showAccountDialog()
         }
@@ -453,7 +455,6 @@ class MainActivity : AppCompatActivity() {
         bottomBar.addView(subsBtn)
         bottomBar.addView(sortBtn)
         bottomBar.addView(searchBtn)
-        bottomBar.addView(dumpBtn)
         bottomBar.addView(acctBtn)
 
         rootLayout.addView(swipeRefresh)
@@ -491,7 +492,7 @@ class MainActivity : AppCompatActivity() {
                 val url = request?.url ?: return false
                 val host = url.host ?: return false
 
-                // Rewrite www.reddit.com links clicked inside pages to old.reddit.com
+                // Rewrite www.reddit.com / new.reddit.com links to old.reddit.com
                 if (host.equals("www.reddit.com", true) || host.equals("reddit.com", true) || host.equals("new.reddit.com", true)) {
                     val oldUrl = url.buildUpon().authority("old.reddit.com").build().toString()
                     view?.loadUrl(oldUrl)
@@ -531,6 +532,12 @@ class MainActivity : AppCompatActivity() {
                 super.onPageFinished(view, url)
                 swipeRefresh.isRefreshing = false
                 swipeRefresh.isEnabled = true
+
+                if (url == null || url.startsWith("chrome-error://")) {
+                    Toast.makeText(this@MainActivity, "Page failed to load — tap Subs -> Popular or Home", Toast.LENGTH_SHORT).show()
+                    return
+                }
+
                 saveCookiesForAccount(currentAccount)
                 recordHistoryIfPost(url, view?.title)
                 updateSortButtonLabel(url)
@@ -538,7 +545,7 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        val startUrl = getHomeSortUrl()
+        val startUrl = "$baseHost/"
         webView.loadUrl(startUrl)
         updateSortButtonLabel(startUrl)
 
@@ -861,9 +868,9 @@ class MainActivity : AppCompatActivity() {
 
         showStyledMenu("Subreddits (${synced.size} synced)", menuItems) { which ->
             when (which) {
-                0 -> webView.loadUrl(getHomeSortUrl())
-                1 -> webView.loadUrl(getSubredditSortUrl("popular"))
-                2 -> webView.loadUrl(getSubredditSortUrl("all"))
+                0 -> webView.loadUrl("$baseHost/")
+                1 -> webView.loadUrl("$baseHost/r/popular/")
+                2 -> webView.loadUrl("$baseHost/r/all/hot/")
                 3 -> showHistoryDialog()
                 4 -> syncMySubreddits()
                 5 -> showGoToSubredditDialog()
@@ -986,7 +993,7 @@ class MainActivity : AppCompatActivity() {
                 if (savedTargetCookies.isEmpty()) {
                     webView.loadUrl("$baseHost/login/")
                 } else {
-                    webView.loadUrl(getHomeSortUrl())
+                    webView.loadUrl("$baseHost/")
                 }
             }
         }
@@ -1003,7 +1010,8 @@ class MainActivity : AppCompatActivity() {
             "Edit Gist JS URL",
             "History (Viewed Posts)",
             "Settings (Preferences)",
-            "Login Page (Current Account)"
+            "Login Page (Current Account)",
+            "Dump DOM (Debug)"
         )
         showStyledMenu("Accounts & Settings", labels) { which ->
             when (which) {
@@ -1027,6 +1035,7 @@ class MainActivity : AppCompatActivity() {
                 5 -> showHistoryDialog()
                 6 -> webView.loadUrl("$baseHost/prefs/")
                 7 -> webView.loadUrl("$baseHost/login/")
+                8 -> dumpCurrentDom()
             }
         }
     }
